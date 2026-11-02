@@ -1,0 +1,42 @@
+{
+  "train": {
+    "split": "train",
+    "period_start": "2018-07-01",
+    "period_end": "2019-01-01",
+    "n_hist_reviews": 505322,
+    "n_period_reviews": 36435,
+    "n_eligible_users": 20107,
+    "n_users_with_target": 2538,
+    "n_queries": 1611,
+    "n_queries_dropped_target_not_in_candidates": 927,
+    "pct_queries_dropped": 36.52,
+    "n_known_restaurants": 5055,
+    "mean_candidates_per_query": 2373.1,
+    "median_candidates_per_query": 2556.0,
+    "min_candidates_per_query": 113,
+    "max_candidates_per_query": 2698,
+    "n_candidate_rows": 3823050,
+    "global_mean_stars_hist": 3.7841,
+    "n_categories": 380
+  },
+  "test": {
+    "split": "test",
+    "period_start": "2019-01-01",
+    "period_end": "2019-07-01",
+    "n_hist_reviews": 541757,
+    "n_period_reviews": 36948,
+    "n_eligible_users": 21436,
+    "n_users_with_target": 2658,
+    "n_queries": 1681,
+    "n_queries_dropped_target_not_in_candidates": 977,
+    "pct_queries_dropped": 36.76,
+    "n_known_restaurants": 5217,
+    "mean_candidates_per_query": 2451.4,
+    "median_candidates_per_query": 2645.0,
+    "min_candidates_per_query": 43,
+    "max_candidates_per_query": 2791,
+    "n_candidate_rows": 4120871,
+    "global_mean_stars_hist": 3.7898,
+    "n_categories": 380
+  }
+}

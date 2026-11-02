@@ -1,0 +1,21 @@
+{
+  "city": "Philadelphia",
+  "city_note": "",
+  "n_restaurants": 5855,
+  "n_restaurants_with_price": 4941,
+  "pct_restaurants_with_price": 84.39,
+  "n_reviews": 578705,
+  "n_unique_users": 173937,
+  "n_restaurants_reviewed": 5374,
+  "review_date_min": "2005-02-16 04:06:26",
+  "review_date_max": "2019-06-30 23:57:01",
+  "mean_stars": 3.7965,
+  "star_distribution": {
+    "1": 52857,
+    "2": 49985,
+    "3": 81194,
+    "4": 172720,
+    "5": 221949
+  },
+  "review_cutoff": "2019-07-01"
+}

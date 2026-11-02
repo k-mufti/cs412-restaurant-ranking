@@ -8,6 +8,8 @@ and streamed to parquet.
 import argparse
 import json
 import sys
+import tarfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -45,12 +47,23 @@ def parse_price(attrs):
     return v if 1 <= v <= 4 else None
 
 
-def load_restaurants(data_dir: Path, city: str):
-    """Return (restaurants_df, chosen_city). Falls back to the city with the
-    most restaurants if the requested one is nearly empty in this dump."""
-    path = data_dir / "yelp_academic_dataset_business.json"
-    print(f"[prepare] reading {path}")
-    biz = pd.read_json(path, lines=True)
+def load_restaurants(source, city: str):
+    """Return (restaurants_df, chosen_city, note). `source` is either a
+    directory holding the extracted JSON, or a .tar archive to read from.
+
+    Falls back to the city with the most restaurants if the requested one is
+    nearly empty in this dump."""
+    if source.is_dir():
+        path = source / "yelp_academic_dataset_business.json"
+        print(f"[prepare] reading {path}")
+        biz = pd.read_json(path, lines=True)
+    else:
+        print(f"[prepare] reading yelp_academic_dataset_business.json from {source.name}")
+        tar, fh, _ = _open_member(source, "yelp_academic_dataset_business.json")
+        try:
+            biz = pd.read_json(fh, lines=True)
+        finally:
+            fh.close(); tar.close()
     print(f"[prepare] {len(biz):,} businesses in dump")
 
     cats = biz["categories"].fillna("")
@@ -110,22 +123,129 @@ def stream_reviews(data_dir: Path, business_ids, cutoff: str):
     return slim
 
 
+
+def _open_member(tar_path: Path, filename: str):
+    """Return a streaming file object for one member of the tar, without
+    extracting it to disk."""
+    t = tarfile.open(tar_path)
+    for m in t.getmembers():
+        if Path(m.name).name == filename:
+            f = t.extractfile(m)
+            if f is None:
+                break
+            return t, f, m.size
+    t.close()
+    raise FileNotFoundError(f"{filename} not found inside {tar_path}")
+
+
+def stream_reviews_from_tar(tar_path: Path, business_ids, cutoff: str):
+    """Filter the 5.3 GB review file while reading it straight out of the
+    archive, so neither the archive nor the extracted file is ever unpacked.
+
+    Most lines are rejected by locating the business_id with a byte-level
+    search; only the ~1% of lines we keep are handed to json.loads.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    ids = set(business_ids)
+    KEY = b'"business_id":"'
+    KLEN = len(KEY)
+    cutoff_b = cutoff.encode()
+
+    schema = pa.schema([("review_id", pa.string()), ("user_id", pa.string()),
+                        ("business_id", pa.string()), ("stars", pa.float64()),
+                        ("text", pa.string()), ("date", pa.timestamp("us"))])
+    slim_schema = pa.schema([f for f in schema if f.name != "text"])
+
+    with_text = DATA / "reviews_with_text.parquet"
+    slim = DATA / "reviews.parquet"
+    w_full = pq.ParquetWriter(with_text, schema, compression="zstd")
+    w_slim = pq.ParquetWriter(slim, slim_schema, compression="zstd")
+
+    tar, fh, size = _open_member(tar_path, "yelp_academic_dataset_review.json")
+    print(f"[prepare] streaming yelp_academic_dataset_review.json "
+          f"({size / 1e9:.2f} GB) out of {tar_path.name}")
+
+    buf = {k: [] for k in ("review_id", "user_id", "business_id", "stars", "text", "date")}
+    n_seen = n_kept = 0
+    t0 = time.time()
+    BATCH = 250_000
+
+    def flush():
+        if not buf["review_id"]:
+            return
+        df = pl.DataFrame(buf).with_columns(
+            pl.col("date").str.to_datetime("%Y-%m-%d %H:%M:%S", strict=False))
+        tbl = df.to_arrow().cast(schema)
+        w_full.write_table(tbl)
+        w_slim.write_table(tbl.drop_columns(["text"]).cast(slim_schema))
+        for v in buf.values():
+            v.clear()
+
+    try:
+        for line in fh:
+            n_seen += 1
+            i = line.find(KEY)
+            if i < 0:
+                continue
+            bid = line[i + KLEN:i + KLEN + 22].decode("ascii", "ignore")
+            if bid not in ids:
+                continue
+            j = line.find(b'"date":"')
+            if j >= 0 and line[j + 8:j + 8 + 10] >= cutoff_b:
+                continue                      # dates sort lexicographically
+            r = json.loads(line)
+            if r.get("date", "")[:10] >= cutoff:
+                continue
+            buf["review_id"].append(r.get("review_id"))
+            buf["user_id"].append(r.get("user_id"))
+            buf["business_id"].append(r.get("business_id"))
+            buf["stars"].append(float(r.get("stars", 0.0)))
+            buf["text"].append(r.get("text") or "")
+            buf["date"].append(r.get("date"))
+            n_kept += 1
+            if len(buf["review_id"]) >= BATCH:
+                flush()
+            if n_seen % 1_000_000 == 0:
+                print(f"[prepare]   {n_seen:,} lines scanned, {n_kept:,} kept "
+                      f"({time.time() - t0:.0f}s)", flush=True)
+        flush()
+    finally:
+        w_full.close()
+        w_slim.close()
+        fh.close()
+        tar.close()
+
+    print(f"[prepare] scanned {n_seen:,} reviews, kept {n_kept:,} "
+          f"in {time.time() - t0:.0f}s")
+    print(f"[prepare] wrote {with_text}")
+    print(f"[prepare] wrote {slim}")
+    return slim
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-dir", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--data-dir", help="directory with the extracted JSON files")
+    src.add_argument("--tar", help="read straight out of yelp_dataset.tar "
+                                   "(nothing large is written to disk)")
     ap.add_argument("--city", default=CITY)
     args = ap.parse_args()
 
-    data_dir = Path(args.data_dir).expanduser()
+    source = Path(args.data_dir or args.tar).expanduser()
     DATA.mkdir(exist_ok=True)
     RESULTS.mkdir(exist_ok=True)
 
-    rest, chosen_city, city_note = load_restaurants(data_dir, args.city)
+    rest, chosen_city, city_note = load_restaurants(source, args.city)
     rest_path = DATA / "restaurants.parquet"
     pl.from_pandas(rest).write_parquet(rest_path)
     print(f"[prepare] {len(rest):,} restaurants in {chosen_city}")
 
-    slim = stream_reviews(data_dir, rest["business_id"].tolist(), TEST_END)
+    if source.is_dir():
+        slim = stream_reviews(source, rest["business_id"].tolist(), TEST_END)
+    else:
+        slim = stream_reviews_from_tar(source, rest["business_id"].tolist(), TEST_END)
     rv = pl.read_parquet(slim)
 
     star_dist = (rv.group_by("stars").agg(pl.len().alias("n"))

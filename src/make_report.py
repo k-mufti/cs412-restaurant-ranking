@@ -181,13 +181,13 @@ works at all.
 
 \subsection{{Source and filtering}}
 
-I use the Yelp Open Dataset~\cite{{yelpdataset}}, specifically
-{{\tt yelp\_academic\_dataset\_business.json}} and
-{{\tt yelp\_academic\_dataset\_review.json}} (the review file is about 5\,GB).
-I read the business file with {{\tt pandas}}, because its nested {{\tt attributes}}
-field has inconsistent keys across rows and breaks schema inference, and I scan
-the review file lazily with {{\tt polars}} and stream the filtered result out to
-parquet, so the full review file is never held in memory.
+I use the Yelp Open Dataset~\cite{{yelpdataset}}, specifically its
+{{\tt business}} and {{\tt review}} JSON files; the review file is about
+5\,GB. I read the business file with {{\tt pandas}}, because its nested
+{{\tt attributes}} field has inconsistent keys across rows and breaks schema
+inference, and I scan the review file lazily with {{\tt polars}}, filtering and
+streaming it straight to parquet so it is never held in memory and never has to
+be unpacked to disk.
 
 I keep businesses whose {{\tt categories}} field contains "Restaurants" and whose
 city is {d['city']}, matched case-insensitively after stripping whitespace. That
@@ -285,7 +285,7 @@ restaurant's price tier, the mean price tier of the user's history, and the
 absolute difference. Missing values are left as NaN; LightGBM handles them
 natively.
 \item {{\tt cat\_match\_max}}, {{\tt cat\_match\_sum}}: cuisine match. I split
-{{\tt categories}} on ", " and drop the generic "Restaurants" and "Food" labels.
+the category list on ", " and drop the generic "Restaurants" and "Food" labels.
 For each user I compute, for every category, the share of their history
 restaurants carrying that category. For a candidate I take the maximum and the
 sum of those shares over the candidate's own categories, so a sushi place scores
@@ -331,22 +331,22 @@ query while always keeping the positive; evaluation is always on the
 explicit group sizes. I hold out {lg.get('n_valid_queries', 0):,}
 of the {tr['n_queries']:,} training queries for early stopping on NDCG@{K}, which
 stopped at iteration {lg.get('best_iteration')} with a
-validation NDCG@{K} of {lg.get('valid_ndcg@10')}. I used
-reasonable defaults ({{\tt learning\_rate}} 0.05, {{\tt num\_leaves}} 31,
-{{\tt min\_child\_samples}} 50, up to 300 trees) and deliberately did not tune
-further; tuning is on the list for the final report.
+validation NDCG@{K} of {lg.get('valid_ndcg@10')}. I used reasonable
+defaults --- learning rate 0.05, 31 leaves, a minimum of 50 samples per leaf and
+at most 300 trees --- and deliberately did not tune further; tuning is on the
+list for the final report.
 
 \subsection{{Evaluation protocol}}
 
 There is exactly one positive per query, so I compute its rank directly as
-$1 + \#\{{\text{{candidates scoring strictly higher}}\}} + 0.5 \cdot
-\#\{{\text{{other candidates tied}}\}}$. The half-credit for ties matters here,
+one plus the number of candidates scoring strictly higher, plus half the number
+of other candidates tied with it. The half-credit for ties matters here,
 because the star baseline produces a lot of exact ties. Then
-Hit@{K} is $\mathbb{{1}}[\text{{rank}} \leq {K}]$ and NDCG@{K} is
+Hit@{K} is 1 when that rank is within {K} and 0 otherwise, and NDCG@{K} is
 $1/\log_2(\text{{rank}}+1)$ when the rank is within {K} and 0 otherwise. I also
 report MRR. For context I include the analytic expectation for a uniformly
-random ranking, which for a query with $n$ candidates is
-$\min({K},n)/n$ for Hit@{K}.
+random ranking, which for a query with $n$ candidates is $\min({K},n)/n$
+for Hit@{K}.
 
 \subsection{{Results}}
 

@@ -66,7 +66,7 @@ embeddings of the restaurant's review text, to test whether what people
 \emph{write} about a restaurant carries information that its rating and
 metadata do not.
 
-So far I have the first three models working on real data. On 1,681 held-out test queries the LightGBM ranker reaches Hit@10 of 0.0535 and NDCG@10 of 0.0269, against 0.0083 and 0.0031 for the star rating and 0.0061 and 0.0028 for a random ordering. So the learned ranker is roughly six times better than sorting by stars and nearly nine times better than chance, which I take as a yes to the question above. The bigger surprise is how badly the star rating does on its own, and that a plain popularity count beats both the star baseline and matrix factorization. I dig into why below, because I think the reason is interesting rather than just a bug.
+So far I have the first three models working on real data. On 1,681 held-out test queries the LightGBM ranker reaches Hit@10 of 0.0589 and NDCG@10 of 0.0288, against 0.0083 and 0.0031 for the star rating and 0.0061 and 0.0028 for a random ordering. So the learned ranker is about seven times better than sorting by stars and nearly ten times better than chance, which I take as a yes to the question above. The bigger surprise is how badly the star rating does on its own, and that a plain popularity count beats both the star baseline and matrix factorization. I dig into why below, because I think the reason is interesting rather than just a bug.
 
 \section{Problem Description and Prior Work}
 
@@ -123,12 +123,22 @@ works at all.
 \subsection{Source and filtering}
 
 I use the Yelp Open Dataset~\cite{yelpdataset}, specifically its
-{\tt business} and {\tt review} JSON files; the review file is about
-5\,GB. I read the business file with {\tt pandas}, because its nested
-{\tt attributes} field has inconsistent keys across rows and breaks schema
-inference, and I scan the review file lazily with {\tt polars}, filtering and
-streaming it straight to parquet so it is never held in memory and never has to
-be unpacked to disk.
+{\tt business} and {\tt review} JSON files. I read the business file with
+{\tt pandas}, because its nested {\tt attributes} field has inconsistent
+keys across rows and breaks schema inference.
+
+The review file gave me a practical problem worth describing, because it shaped
+the code. It is 5.3\,GB uncompressed, and the laptop I am working on had about
+9\,GB of free disk, so unpacking the download and then writing filtered copies
+was not realistic. Instead I read the review file as a stream directly out of
+the {\tt .tar} archive and write out only the reviews I need. Rather than
+parsing every line as JSON, I first look for the business id as raw bytes and
+reject the line if it is not a restaurant I care about, so only the roughly 1\%
+of lines I keep are fully parsed. That pass reads all
+6,990,280 reviews in the dataset in about
+20 seconds and never writes anything large to disk. (The
+code also keeps a {\tt polars} {\tt scan\_ndjson} path for the simpler case
+where the JSON files have already been extracted.)
 
 I keep businesses whose {\tt categories} field contains "Restaurants" and whose
 city is Philadelphia, matched case-insensitively after stripping whitespace. That
@@ -271,8 +281,8 @@ query while always keeping the positive; evaluation is always on the
 \emph{full} test candidate sets. Rows are sorted by query id and passed with
 explicit group sizes. I hold out 241
 of the 1,611 training queries for early stopping on NDCG@10, which
-stopped at iteration 72 with a
-validation NDCG@10 of 0.262. I used reasonable
+stopped at iteration 22 with a
+validation NDCG@10 of 0.2527. I used reasonable
 defaults --- learning rate 0.05, 31 leaves, a minimum of 50 samples per leaf and
 at most 300 trees --- and deliberately did not tune further; tuning is on the
 list for the final report.
@@ -304,7 +314,7 @@ Model & Hit@10 & NDCG@10 & MRR & Mean rank \\
 Random (analytic) & 0.0061 & 0.0028 & 0.0045 & 1226.2 \\
 Model 1: star rating (avg stars) & 0.0083 & 0.0031 & 0.0063 & 717.3 \\
 Model 2: matrix factorization & 0.0167 & 0.0066 & 0.0091 & 717.9 \\
-Model 3: LightGBM LambdaRank & 0.0535 & 0.0269 & 0.0279 & 477.8 \\
+Model 3: LightGBM LambdaRank & 0.0589 & 0.0288 & 0.0287 & 473.8 \\
 \midrule
 \multicolumn{5}{l}{\emph{Extra reference scores (not part of the four-model plan)}} \\
 extra: smoothed stars & 0.0244 & 0.0105 & 0.0128 & 684.3 \\
@@ -328,21 +338,21 @@ extra: popularity (review count) & 0.0434 & 0.0198 & 0.0198 & 699.4 \\
 \toprule
 Feature & Gain \\
 \midrule
-n\_reviews & 13,948 \\
-avg\_stars & 10,542 \\
-smoothed\_stars & 7,770 \\
-distance\_km & 5,075 \\
-cat\_match\_sum & 4,468 \\
-price\_diff & 4,169 \\
-cat\_match\_max & 3,346 \\
-user\_avg\_price & 2,788 \\
-price & 935 \\
+n\_reviews & 9,575 \\
+smoothed\_stars & 6,801 \\
+avg\_stars & 5,211 \\
+distance\_km & 2,427 \\
+cat\_match\_sum & 2,335 \\
+price\_diff & 1,734 \\
+user\_avg\_price & 1,465 \\
+cat\_match\_max & 1,099 \\
+price & 597 \\
 log1p\_n\_reviews & 0 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The headline is that Model 3 wins clearly. It gets Hit@10 of 0.0535 versus 0.0083 for the star baseline, and its mean rank for the correct restaurant is 477.8 out of about 2,451 candidates, compared with 717.3 for stars and 1,226.2 for random. Being able to combine distance, popularity and cuisine match is worth a lot more than any one of those signals alone.
+The headline is that Model 3 wins clearly. It gets Hit@10 of 0.0589 versus 0.0083 for the star baseline, and its mean rank for the correct restaurant is 473.8 out of about 2,451 candidates, compared with 717.3 for stars and 1,226.2 for random. Being able to combine distance, popularity and cuisine match is worth a lot more than any one of those signals alone.
 
 The more interesting result is that the star rating is almost useless here. At Hit@10 of 0.0083 it is barely above the random baseline's 0.0061. I did not expect that, so I checked it, and the cause is the one the smoothing feature was built for: there are 5,217 restaurants with at least one pre-cutoff review, and a lot of them have very few. A place with a single five-star review outranks a well-liked restaurant with four hundred reviews averaging 4.5. The evidence is that {\tt smoothed\_stars}, which is the same signal with a prior pulling low-count restaurants toward the global mean, scores 0.0244 --- about three times the raw average --- while changing nothing else. That is a satisfying confirmation that the diagnosis is right, and it is also a warning that the baseline people actually use in apps is weaker than it looks once you stop letting review count hide behind the average.
 
@@ -353,6 +363,8 @@ Matrix factorization underperformed, at Hit@10 of 0.0167. I think there are two 
 One small thing I noticed in the importances: {\tt log1p\_n\_reviews} has exactly zero gain. That is not a bug. It is a monotone transform of {\tt n\_reviews}, and decision trees split on order rather than on magnitude, so it can never buy anything that {\tt n\_reviews} does not already provide. It would matter for a linear model and does nothing here, which is a useful reminder that feature engineering has to be matched to the model class. I am leaving it in for now so the comparison with the final feature set stays honest, but it is dead weight.
 
 I also want to be clear about what these absolute numbers are not. A Hit@10 of 0.05 sounds terrible out of context. But there is exactly one restaurant labeled correct out of roughly 2,451, and the user would probably have been happy with dozens of them, so almost every miss is a restaurant that may well have been a fine suggestion. The quantity I trust is the comparison between models on identical candidate sets, not the level.
+
+One practical note on reproducibility. My first few runs gave slightly different numbers for Model 3 each time, which worried me. The cause was not the model: Polars does not guarantee the row order coming out of a join, so my query ids were being assigned in a different order on every run, and that changed both which negatives got sampled for training and which queries went into the early-stopping holdout. Sorting the queries by user id before assigning ids, and turning off LightGBM's multithreaded histogram building, made the whole pipeline reproducible: three consecutive runs now give identical metrics to four decimal places. I am noting it because it is the kind of thing that would quietly invalidate an ablation study later, when the differences I am trying to measure are smaller than the run-to-run noise.
 
 \subsection{Sanity checks}
 

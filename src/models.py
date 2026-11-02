@@ -142,9 +142,12 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
     print(f"[lgbm] train queries={len(gtr):,} rows={len(ytr):,} | "
           f"valid queries={len(gva):,} rows={len(yva):,}")
 
+    # single-threaded + deterministic: LightGBM's multithreaded histogram
+    # building is not reproducible, and the report quotes these numbers.
     params = dict(objective="lambdarank", metric="ndcg", n_estimators=300,
                   learning_rate=0.05, num_leaves=31, min_child_samples=50,
-                  random_state=seed, n_jobs=-1, verbose=-1)
+                  random_state=seed, n_jobs=1, deterministic=True,
+                  force_row_wise=True, verbose=-1)
     params.update(kw)
     model = lgb.LGBMRanker(**params)
     model.fit(Xtr, ytr, group=gtr, eval_at=[10],

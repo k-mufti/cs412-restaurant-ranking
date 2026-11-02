@@ -47,10 +47,10 @@
     },
     {
       "model": "Model 3: LightGBM LambdaRank",
-      "Hit@10": 0.0535,
-      "NDCG@10": 0.0269,
-      "MRR": 0.0279,
-      "mean_rank": 477.8,
+      "Hit@10": 0.0589,
+      "NDCG@10": 0.0288,
+      "MRR": 0.0287,
+      "mean_rank": 473.8,
       "n_queries": 1681,
       "mean_candidates": 2451.4
     }
@@ -113,8 +113,8 @@
     "mf_test_period_rmse": 1.15,
     "mf_final_train_rmse": 0.8539,
     "lgbm": {
-      "best_iteration": 72,
-      "valid_ndcg@10": 0.262,
+      "best_iteration": 22,
+      "valid_ndcg@10": 0.2527,
       "n_train_queries": 1370,
       "n_valid_queries": 241
     }

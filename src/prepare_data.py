@@ -120,7 +120,8 @@ def stream_reviews(data_dir: Path, business_ids, cutoff: str):
        .select(["user_id", "business_id", "stars", "date"])
        .sink_parquet(slim, engine="streaming"))
     print(f"[prepare] wrote {slim}")
-    return slim
+    return slim, {"review_read_mode": "polars scan_ndjson over the extracted file",
+                  "n_reviews_scanned": None, "scan_seconds": None}
 
 
 
@@ -217,11 +218,12 @@ def stream_reviews_from_tar(tar_path: Path, business_ids, cutoff: str):
         fh.close()
         tar.close()
 
-    print(f"[prepare] scanned {n_seen:,} reviews, kept {n_kept:,} "
-          f"in {time.time() - t0:.0f}s")
+    secs = time.time() - t0
+    print(f"[prepare] scanned {n_seen:,} reviews, kept {n_kept:,} in {secs:.0f}s")
     print(f"[prepare] wrote {with_text}")
     print(f"[prepare] wrote {slim}")
-    return slim
+    return slim, {"review_read_mode": "streamed from the .tar archive",
+                  "n_reviews_scanned": n_seen, "scan_seconds": round(secs, 1)}
 
 
 def main():
@@ -243,9 +245,9 @@ def main():
     print(f"[prepare] {len(rest):,} restaurants in {chosen_city}")
 
     if source.is_dir():
-        slim = stream_reviews(source, rest["business_id"].tolist(), TEST_END)
+        slim, read_info = stream_reviews(source, rest["business_id"].tolist(), TEST_END)
     else:
-        slim = stream_reviews_from_tar(source, rest["business_id"].tolist(), TEST_END)
+        slim, read_info = stream_reviews_from_tar(source, rest["business_id"].tolist(), TEST_END)
     rv = pl.read_parquet(slim)
 
     star_dist = (rv.group_by("stars").agg(pl.len().alias("n"))
@@ -264,6 +266,7 @@ def main():
         "mean_stars": round(float(rv["stars"].mean()), 4),
         "star_distribution": {str(int(d["stars"])): int(d["n"]) for d in star_dist},
         "review_cutoff": TEST_END,
+        **read_info,
     }
     (RESULTS / "dataset_stats.json").write_text(json.dumps(stats, indent=2))
     print(json.dumps(stats, indent=2))

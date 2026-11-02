@@ -182,12 +182,22 @@ works at all.
 \subsection{{Source and filtering}}
 
 I use the Yelp Open Dataset~\cite{{yelpdataset}}, specifically its
-{{\tt business}} and {{\tt review}} JSON files; the review file is about
-5\,GB. I read the business file with {{\tt pandas}}, because its nested
-{{\tt attributes}} field has inconsistent keys across rows and breaks schema
-inference, and I scan the review file lazily with {{\tt polars}}, filtering and
-streaming it straight to parquet so it is never held in memory and never has to
-be unpacked to disk.
+{{\tt business}} and {{\tt review}} JSON files. I read the business file with
+{{\tt pandas}}, because its nested {{\tt attributes}} field has inconsistent
+keys across rows and breaks schema inference.
+
+The review file gave me a practical problem worth describing, because it shaped
+the code. It is 5.3\,GB uncompressed, and the laptop I am working on had about
+9\,GB of free disk, so unpacking the download and then writing filtered copies
+was not realistic. Instead I read the review file as a stream directly out of
+the {{\tt .tar}} archive and write out only the reviews I need. Rather than
+parsing every line as JSON, I first look for the business id as raw bytes and
+reject the line if it is not a restaurant I care about, so only the roughly 1\%
+of lines I keep are fully parsed. That pass reads all
+{d['n_reviews_scanned']:,} reviews in the dataset in about
+{d['scan_seconds']:.0f} seconds and never writes anything large to disk. (The
+code also keeps a {{\tt polars}} {{\tt scan\_ndjson}} path for the simpler case
+where the JSON files have already been extracted.)
 
 I keep businesses whose {{\tt categories}} field contains "Restaurants" and whose
 city is {d['city']}, matched case-insensitively after stripping whitespace. That

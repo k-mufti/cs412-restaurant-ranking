@@ -17,5 +17,8 @@
     "4": 172720,
     "5": 221949
   },
-  "review_cutoff": "2019-07-01"
+  "review_cutoff": "2019-07-01",
+  "review_read_mode": "streamed from the .tar archive",
+  "n_reviews_scanned": 6990280,
+  "scan_seconds": 19.5
 }

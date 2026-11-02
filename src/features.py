@@ -91,8 +91,8 @@ def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
     targets = (period.join(eligible, on="u_i", how="inner")
                      .filter(pl.col("stars") >= 4)
                      .join(seen_pairs, on=["u_i", "b_i"], how="anti")
-                     .sort("date")
-                     .group_by("u_i").first()
+                     .sort(["date", "b_i"])      # b_i breaks ties on identical timestamps
+                     .group_by("u_i", maintain_order=True).first()
                      .select(["u_i", "b_i", "date"])
                      .rename({"b_i": "target_b_i"}))
     print(f"[{name}] users with a valid target={targets.height:,}")
@@ -116,7 +116,12 @@ def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
     kb_lon = known["longitude"].to_numpy().astype(np.float64)
     print(f"[{name}] known restaurants={len(kb):,}")
 
-    q = targets.join(centers, on="u_i", how="inner").drop_nulls(["c_lat", "c_lon"])
+    # Polars does not guarantee join output order. Without this sort the query
+    # ids get assigned differently between runs, which changes both the negative
+    # sampling and the early-stopping holdout, and the reported numbers move.
+    q = (targets.join(centers, on="u_i", how="inner")
+                .drop_nulls(["c_lat", "c_lon"])
+                .sort("u_i"))
     q_u = q["u_i"].to_numpy()
     q_lat = q["c_lat"].to_numpy().astype(np.float64)
     q_lon = q["c_lon"].to_numpy().astype(np.float64)

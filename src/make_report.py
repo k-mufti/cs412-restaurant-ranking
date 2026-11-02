@@ -83,10 +83,10 @@ restaurants around them better than the star rating can. I use the Yelp Open
 Dataset, restrict it to restaurants in {d['city']}, and build a ranking task with
 a strict time-based split: features come only from reviews written before the
 evaluation period starts, and the ground truth is the next new restaurant a user
-actually visits and rates highly. I have implemented three of the four planned
-rankers --- a star-rating baseline, a matrix factorization model written from
+actually visits and rates highly. I've implemented three of the four planned
+rankers: a star-rating baseline, a matrix factorization model written from
 scratch in {{\tt numpy}}, and a LightGBM LambdaRank model over distance, rating,
-price and cuisine-match features --- and evaluated all of them on
+price and cuisine-match features. I evaluated all of them on
 {te['n_queries']:,} held-out test queries using Hit@{K} and NDCG@{K}. The fourth
 model, which adds DistilBERT embeddings of each restaurant's reviews, is the
 remaining work for the final report.
@@ -103,21 +103,20 @@ Every food app I use has the same default: sort by rating. The problem with that
 is that a star rating is an average over everyone who reviewed the place, so it
 answers the question "do people in general like this restaurant?" rather than
 the question I actually have, which is "will \emph{{I}} like this restaurant?" A
-4.6-star vegan place is not a good recommendation for someone who only ever eats
+4.6-star vegan place isn't a good recommendation for someone who only ever eats
 barbecue, and a solid neighborhood pizza place with 3.8 stars might be exactly
 the right answer for someone whose whole review history is pizza.
 
 The question I want to answer in this project is narrow and testable: {N('question')}
 Concretely, given a user's past Yelp reviews, I rank the restaurants near where
-that user usually eats, and I check whether the restaurant they actually go to
-next --- and rate at least 4 stars --- shows up near the top of my ranking.
+that user usually eats, and I check whether the restaurant they actually go to next, and rate at least 4 stars, shows up near the top of my ranking.
 
 I build four rankers of increasing complexity. The first is the star rating
-itself, which is the thing I am trying to beat. The second is matrix
+itself, which is the thing I'm trying to beat. The second is matrix
 factorization~\cite{{koren2009}}, the classic collaborative filtering approach,
 which learns a latent taste vector per user and a latent vector per restaurant.
 The third is a LightGBM~\cite{{ke2017}} model trained with the LambdaRank
-objective~\cite{{burges2010}} on features that a star rating cannot express:
+objective~\cite{{burges2010}} on features that a star rating can't express:
 how far the restaurant is, how many reviews it has, its price relative to what
 the user usually spends, and how well its cuisine categories match the user's
 history. The fourth, which is still to come, adds DistilBERT~\cite{{sanh2019}}
@@ -142,8 +141,7 @@ one lands using Hit@{K} and NDCG@{K}~\cite{{jarvelin2002}}.
 
 This is a deliberately hard setup. There is one correct answer out of roughly
 {te['mean_candidates_per_query']:.0f} candidates on average, and the "correct
-answer" is really just one of many restaurants the user might have liked --- a
-model can rank a perfectly good restaurant first and still be scored as wrong.
+answer" is really just one of many restaurants the user might have liked, so a model can rank a perfectly good restaurant first and still be scored as wrong.
 That makes the absolute numbers low. What matters is the comparison between
 models on the identical candidate sets.
 
@@ -151,27 +149,26 @@ models on the identical candidate sets.
 
 Matrix factorization~\cite{{koren2009}} is the standard baseline for
 personalization: it decomposes the user--item rating matrix into low-rank user
-and item factors, plus per-user and per-item bias terms. It is designed to
+and item factors, plus per-user and per-item bias terms. It's designed to
 predict ratings, which is subtly different from choosing where to go, and part
 of what I want to measure is how much that difference costs.
 
 Learning-to-rank with gradient-boosted trees is the other standard approach.
-LambdaRank~\cite{{burges2010}} optimizes a surrogate gradient that is weighted by
+LambdaRank~\cite{{burges2010}} optimizes a surrogate gradient that's weighted by
 how much swapping two documents would change the ranking metric, which makes it
 possible to train directly against NDCG; LightGBM~\cite{{ke2017}} is a fast
 histogram-based GBDT implementation that provides this objective. NDCG itself
 comes from Järvelin and Kekäläinen~\cite{{jarvelin2002}}.
-DistilBERT~\cite{{sanh2019}} is a smaller distilled BERT that is cheap enough to
+DistilBERT~\cite{{sanh2019}} is a smaller distilled BERT that's cheap enough to
 run over hundreds of thousands of reviews on a laptop, which is why I chose it
 for the text component.
 
 Most Yelp projects I found do one of two things: predict the star rating of a
 review from its text, or build a general-purpose recommender over the whole
-dataset. Mine is different in three ways. First, the task is geographic and
-personal at the same time --- I rank only what is actually near the user, which
+dataset. Mine is different in three ways. First, the task is geographic and personal at the same time: I rank only what is actually near the user, which
 is the decision a person really faces. Second, the evaluation is a forward-in-time
 simulation rather than a random train/test split, so nothing the model sees could
-have been written after the thing it is predicting. Third, the point of the
+have been written after the thing it's predicting. Third, the point of the
 experiment is a controlled comparison: the only difference between my third and
 fourth models will be the review-text features, so I can say whether review text
 helps \emph{{beyond}} ratings and metadata rather than just whether a text model
@@ -187,12 +184,12 @@ I use the Yelp Open Dataset~\cite{{yelpdataset}}, specifically its
 keys across rows and breaks schema inference.
 
 The review file gave me a practical problem worth describing, because it shaped
-the code. It is 5.3\,GB uncompressed, and the laptop I am working on had about
+the code. It's 5.3\,GB uncompressed, and the laptop I'm working on had about
 9\,GB of free disk, so unpacking the download and then writing filtered copies
-was not realistic. Instead I read the review file as a stream directly out of
+wasn't realistic. Instead I read the review file as a stream directly out of
 the {{\tt .tar}} archive and write out only the reviews I need. Rather than
 parsing every line as JSON, I first look for the business id as raw bytes and
-reject the line if it is not a restaurant I care about, so only the roughly 1\%
+reject the line if it's not a restaurant I care about, so only the roughly 1\%
 of lines I keep are fully parsed. That pass reads all
 {d['n_reviews_scanned']:,} reviews in the dataset in about
 {d['scan_seconds']:.0f} seconds and never writes anything large to disk. (The
@@ -210,21 +207,20 @@ restaurants dated before {d['review_cutoff']}, which gives
 {d['review_date_min'][:10]} to {d['review_date_max'][:10]}. The mean review is
 {d['mean_stars']} stars, and the distribution is
 {star.get('1','0')} one-star, {star.get('2','0')} two-star, {star.get('3','0')}
-three-star, {star.get('4','0')} four-star and {star.get('5','0')} five-star
-reviews --- the usual Yelp skew toward the top of the scale.
+three-star, {star.get('4','0')} four-star and {star.get('5','0')} five-star reviews, which is the usual Yelp skew toward the top of the scale.
 
 \subsection{{Leakage precautions}}
 
 This is the part I spent the most care on. The business file is a 2022 snapshot,
 so its {{\tt stars}}, {{\tt review\_count}} and {{\tt is\_open}} fields summarize
-the restaurant as of 2022 --- years after the period I evaluate on. Using them
-would let the model see the future. I therefore do not use them at all, and
+the restaurant as of 2022, years after the period I evaluate on. Using them
+would let the model see the future. I therefore don't use them at all, and
 instead recompute every rating and review count from the reviews that exist
 before the relevant cutoff. I do use {{\tt price}} and {{\tt categories}} from the
 snapshot; these are static attributes that rarely change, so I accept this as a
 small and clearly stated leakage risk rather than discarding the features.
 
-The split is by date. Training queries are drawn from
+The split's by date. Training queries are drawn from
 {tr['period_start']} to {tr['period_end']}, and test queries from
 {te['period_start']} to {te['period_end']}. For each split, every feature is
 computed only from reviews strictly before that split's period start. I verified
@@ -242,9 +238,7 @@ candidate set is every restaurant with at least one pre-period review (I need
 some history to score it) within 3.0\,km of that center by haversine distance,
 minus the restaurants the user has already reviewed.
 
-If a user's actual target restaurant falls outside their own candidate set --- it
-is more than 3\,km from where they usually eat, or it has no reviews before the
-cutoff --- the query is impossible by construction and I drop it. This happens
+If a user's actual target restaurant falls outside their own candidate set, either because it's more than 3\,km from where they usually eat or because it has no reviews before the cutoff, the query is impossible by construction and I drop it. This happens
 to {te['pct_queries_dropped']}\% of candidate test queries, which I think is a
 real finding in itself: {N('dropped_note')}
 
@@ -305,7 +299,7 @@ high for someone with a lot of sushi in their history.
 \subsection{{Model 1: star rating baseline}}
 
 Score the candidate by its pre-cutoff mean rating, breaking ties by review count.
-This is the thing people actually do today, so it is the baseline that matters.
+This is the thing people actually do today, so it's the baseline that matters.
 I also report two cheap reference scores --- {{\tt smoothed\_stars}} and raw
 popularity --- to see how much the few-review problem affects the plain average.
 
@@ -343,7 +337,7 @@ of the {tr['n_queries']:,} training queries for early stopping on NDCG@{K}, whic
 stopped at iteration {lg.get('best_iteration')} with a
 validation NDCG@{K} of {lg.get('valid_ndcg@10')}. I used reasonable
 defaults --- learning rate 0.05, 31 leaves, a minimum of 50 samples per leaf and
-at most 300 trees --- and deliberately did not tune further; tuning is on the
+at most 300 trees --- and deliberately didn't tune further; tuning is on the
 list for the final report.
 
 \subsection{{Evaluation protocol}}
@@ -447,16 +441,16 @@ or just a genuinely unpredictable choice?
 \paragraph{{Reconsidering the dropped queries.}} Dropping
 {te['pct_queries_dropped']}\% of queries because the target is unreachable is a
 lot. For the final report I want to show how the metrics move as the radius
-grows (3\,km vs.\ 5\,km vs.\ 10\,km), so it is clear how much of the result
+grows (3\,km vs.\ 5\,km vs.\ 10\,km), so it's clear how much of the result
 depends on that one choice.
 
 \paragraph{{Updated timeline.}}
 \begin{{itemize}}
-\item \textbf{{Done (Oct 20)}}: data pipeline, time-based split, candidate
-construction, star baseline.
-\item \textbf{{Done (Oct 31)}}: matrix factorization, LightGBM LambdaRank, full
-evaluation harness and sanity checks.
-\item \textbf{{Nov 1}}: this intermediate report.
+\item \textbf{{Done}}: data pipeline, time-based split, candidate
+construction and the star rating baseline.
+\item \textbf{{Done}}: matrix factorization, LightGBM LambdaRank, the full
+evaluation harness and the sanity checks.
+\item \textbf{{Now}}: this intermediate report.
 \item \textbf{{Nov 12}}: DistilBERT embeddings, Model 4, four-model comparison.
 \item \textbf{{Nov 13--18}}: hyperparameter tuning, ablations, cold-start and
 error analysis.
@@ -549,6 +543,8 @@ def md(m, d, imp, nar):
     body = re.sub(r"\$(.*?)\$", r"`\1`", body)
     body = re.sub(r"\\[a-zA-Z]+", "", body)
     body = body.replace("---", "\u2014")
+    # en-dashes in ranges, but not markdown table separators
+    body = re.sub(r"(?<=\\w)--(?=\\w)", "\u2013", body)
     body = re.sub(r"[ \t]+\n", "\n", body)
     body = re.sub(r"\n{3,}", "\n\n", body)
 

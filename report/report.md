@@ -13,10 +13,10 @@ restaurants around them better than the star rating can. I use the Yelp Open
 Dataset, restrict it to restaurants in Philadelphia, and build a ranking task with
 a strict time-based split: features come only from reviews written before the
 evaluation period starts, and the ground truth is the next new restaurant a user
-actually visits and rates highly. I have implemented three of the four planned
-rankers — a star-rating baseline, a matrix factorization model written from
+actually visits and rates highly. I've implemented three of the four planned
+rankers: a star-rating baseline, a matrix factorization model written from
 scratch in `numpy`, and a LightGBM LambdaRank model over distance, rating,
-price and cuisine-match features — and evaluated all of them on
+price and cuisine-match features. I evaluated all of them on
 1,681 held-out test queries using Hit@10 and NDCG@10. The fourth
 model, which adds DistilBERT embeddings of each restaurant's reviews, is the
 remaining work for the final report.
@@ -28,21 +28,20 @@ Every food app I use has the same default: sort by rating. The problem with that
 is that a star rating is an average over everyone who reviewed the place, so it
 answers the question "do people in general like this restaurant?" rather than
 the question I actually have, which is "will *I* like this restaurant?" A
-4.6-star vegan place is not a good recommendation for someone who only ever eats
+4.6-star vegan place isn't a good recommendation for someone who only ever eats
 barbecue, and a solid neighborhood pizza place with 3.8 stars might be exactly
 the right answer for someone whose whole review history is pizza.
 
 The question I want to answer in this project is narrow and testable: can a model that knows what one particular user has liked before put the restaurant they are actually about to visit higher in a nearby list than the star rating does?
 Concretely, given a user's past Yelp reviews, I rank the restaurants near where
-that user usually eats, and I check whether the restaurant they actually go to
-next — and rate at least 4 stars — shows up near the top of my ranking.
+that user usually eats, and I check whether the restaurant they actually go to next, and rate at least 4 stars, shows up near the top of my ranking.
 
 I build four rankers of increasing complexity. The first is the star rating
-itself, which is the thing I am trying to beat. The second is matrix
+itself, which is the thing I'm trying to beat. The second is matrix
 factorization [4], the classic collaborative filtering approach,
 which learns a latent taste vector per user and a latent vector per restaurant.
 The third is a LightGBM [3] model trained with the LambdaRank
-objective [1] on features that a star rating cannot express:
+objective [1] on features that a star rating can't express:
 how far the restaurant is, how many reviews it has, its price relative to what
 the user usually spends, and how well its cuisine categories match the user's
 history. The fourth, which is still to come, adds DistilBERT [5]
@@ -67,8 +66,7 @@ one lands using Hit@10 and NDCG@10 [2].
 
 This is a deliberately hard setup. There is one correct answer out of roughly
 2451 candidates on average, and the "correct
-answer" is really just one of many restaurants the user might have liked — a
-model can rank a perfectly good restaurant first and still be scored as wrong.
+answer" is really just one of many restaurants the user might have liked, so a model can rank a perfectly good restaurant first and still be scored as wrong.
 That makes the absolute numbers low. What matters is the comparison between
 models on the identical candidate sets.
 
@@ -76,27 +74,26 @@ models on the identical candidate sets.
 
 Matrix factorization [4] is the standard baseline for
 personalization: it decomposes the user--item rating matrix into low-rank user
-and item factors, plus per-user and per-item bias terms. It is designed to
+and item factors, plus per-user and per-item bias terms. It's designed to
 predict ratings, which is subtly different from choosing where to go, and part
 of what I want to measure is how much that difference costs.
 
 Learning-to-rank with gradient-boosted trees is the other standard approach.
-LambdaRank [1] optimizes a surrogate gradient that is weighted by
+LambdaRank [1] optimizes a surrogate gradient that's weighted by
 how much swapping two documents would change the ranking metric, which makes it
 possible to train directly against NDCG; LightGBM [3] is a fast
 histogram-based GBDT implementation that provides this objective. NDCG itself
 comes from Järvelin and Kekäläinen [2].
-DistilBERT [5] is a smaller distilled BERT that is cheap enough to
+DistilBERT [5] is a smaller distilled BERT that's cheap enough to
 run over hundreds of thousands of reviews on a laptop, which is why I chose it
 for the text component.
 
 Most Yelp projects I found do one of two things: predict the star rating of a
 review from its text, or build a general-purpose recommender over the whole
-dataset. Mine is different in three ways. First, the task is geographic and
-personal at the same time — I rank only what is actually near the user, which
+dataset. Mine is different in three ways. First, the task is geographic and personal at the same time: I rank only what is actually near the user, which
 is the decision a person really faces. Second, the evaluation is a forward-in-time
 simulation rather than a random train/test split, so nothing the model sees could
-have been written after the thing it is predicting. Third, the point of the
+have been written after the thing it's predicting. Third, the point of the
 experiment is a controlled comparison: the only difference between my third and
 fourth models will be the review-text features, so I can say whether review text
 helps *beyond* ratings and metadata rather than just whether a text model
@@ -112,12 +109,12 @@ I use the Yelp Open Dataset [6], specifically its
 keys across rows and breaks schema inference.
 
 The review file gave me a practical problem worth describing, because it shaped
-the code. It is 5.3 GB uncompressed, and the laptop I am working on had about
+the code. It's 5.3 GB uncompressed, and the laptop I'm working on had about
 9 GB of free disk, so unpacking the download and then writing filtered copies
-was not realistic. Instead I read the review file as a stream directly out of
+wasn't realistic. Instead I read the review file as a stream directly out of
 the `.tar` archive and write out only the reviews I need. Rather than
 parsing every line as JSON, I first look for the business id as raw bytes and
-reject the line if it is not a restaurant I care about, so only the roughly 1%
+reject the line if it's not a restaurant I care about, so only the roughly 1%
 of lines I keep are fully parsed. That pass reads all
 6,990,280 reviews in the dataset in about
 20 seconds and never writes anything large to disk. (The
@@ -135,21 +132,20 @@ restaurants dated before 2019-07-01, which gives
 2005-02-16 to 2019-06-30. The mean review is
 3.7965 stars, and the distribution is
 52857 one-star, 49985 two-star, 81194
-three-star, 172720 four-star and 221949 five-star
-reviews — the usual Yelp skew toward the top of the scale.
+three-star, 172720 four-star and 221949 five-star reviews, which is the usual Yelp skew toward the top of the scale.
 
 ### Leakage precautions
 
 This is the part I spent the most care on. The business file is a 2022 snapshot,
 so its `stars`, `review_count` and `is_open` fields summarize
-the restaurant as of 2022 — years after the period I evaluate on. Using them
-would let the model see the future. I therefore do not use them at all, and
+the restaurant as of 2022, years after the period I evaluate on. Using them
+would let the model see the future. I therefore don't use them at all, and
 instead recompute every rating and review count from the reviews that exist
 before the relevant cutoff. I do use `price` and `categories` from the
 snapshot; these are static attributes that rarely change, so I accept this as a
 small and clearly stated leakage risk rather than discarding the features.
 
-The split is by date. Training queries are drawn from
+The split's by date. Training queries are drawn from
 2018-07-01 to 2019-01-01, and test queries from
 2019-01-01 to 2019-07-01. For each split, every feature is
 computed only from reviews strictly before that split's period start. I verified
@@ -167,11 +163,9 @@ candidate set is every restaurant with at least one pre-period review (I need
 some history to score it) within 3.0 km of that center by haversine distance,
 minus the restaurants the user has already reviewed.
 
-If a user's actual target restaurant falls outside their own candidate set — it
-is more than 3 km from where they usually eat, or it has no reviews before the
-cutoff — the query is impossible by construction and I drop it. This happens
+If a user's actual target restaurant falls outside their own candidate set, either because it's more than 3 km from where they usually eat or because it has no reviews before the cutoff, the query is impossible by construction and I drop it. This happens
 to 36.76% of candidate test queries, which I think is a
-real finding in itself: the restaurant someone goes to next is often not near where they usually eat at all. A third of the time people are eating outside their own 3 km bubble, which is a real limit on how well any geographically restricted recommender can do, and it is worth remembering that the numbers below are conditioned on the easier two thirds.
+real finding in itself: the restaurant someone goes to next is often not near where they usually eat at all. A third of the time people are eating outside their own 3 km bubble, which is a real limit on how well any geographically restricted recommender can do, and it's worth remembering that the numbers below are conditioned on the easier two thirds.
 
 Table tab:data summarizes the two splits.
 
@@ -219,7 +213,7 @@ high for someone with a lot of sushi in their history.
 ### Model 1: star rating baseline
 
 Score the candidate by its pre-cutoff mean rating, breaking ties by review count.
-This is the thing people actually do today, so it is the baseline that matters.
+This is the thing people actually do today, so it's the baseline that matters.
 I also report two cheap reference scores — `smoothed_stars` and raw
 popularity — to see how much the few-review problem affects the plain average.
 
@@ -254,7 +248,7 @@ of the 1,611 training queries for early stopping on NDCG@10, which
 stopped at iteration 22 with a
 validation NDCG@10 of 0.2527. I used reasonable
 defaults — learning rate 0.05, 31 leaves, a minimum of 50 samples per leaf and
-at most 300 trees — and deliberately did not tune further; tuning is on the
+at most 300 trees — and deliberately didn't tune further; tuning is on the
 list for the final report.
 
 ### Evaluation protocol
@@ -308,13 +302,13 @@ for Hit@10.
 
 The headline is that Model 3 wins clearly. It gets Hit@10 of 0.0589 versus 0.0083 for the star baseline, and its mean rank for the correct restaurant is 473.8 out of about 2,451 candidates, compared with 717.3 for stars and 1,226.2 for random. Being able to combine distance, popularity and cuisine match is worth a lot more than any one of those signals alone.
 
-The more interesting result is that the star rating is almost useless here. At Hit@10 of 0.0083 it is barely above the random baseline's 0.0061. I did not expect that, so I checked it, and the cause is the one the smoothing feature was built for: there are 5,217 restaurants with at least one pre-cutoff review, and a lot of them have very few. A place with a single five-star review outranks a well-liked restaurant with four hundred reviews averaging 4.5. The evidence is that `smoothed_stars`, which is the same signal with a prior pulling low-count restaurants toward the global mean, scores 0.0244 — about three times the raw average — while changing nothing else. That is a satisfying confirmation that the diagnosis is right, and it is also a warning that the baseline people actually use in apps is weaker than it looks once you stop letting review count hide behind the average.
+The more interesting result is that the star rating is almost useless here. At Hit@10 of 0.0083 it's barely above the random baseline's 0.0061. I didn't expect that, so I checked it, and the cause is the one the smoothing feature was built for: there are 5,217 restaurants with at least one pre-cutoff review, and a lot of them have very few. A place with a single five-star review outranks a well-liked restaurant with four hundred reviews averaging 4.5. The evidence is that `smoothed_stars`, which is the same signal with a prior pulling low-count restaurants toward the global mean, scores 0.0244 — about three times the raw average — while changing nothing else. That is a satisfying confirmation that the diagnosis is right, and it's also a warning that the baseline people actually use in apps is weaker than it looks once you stop letting review count hide behind the average.
 
-Popularity is a surprisingly strong signal. Ranking purely by pre-cutoff review count gives Hit@10 of 0.0434, which beats both the star baseline and matrix factorization. On reflection this makes sense: busy restaurants are busy because lots of people choose them, so review count is a direct measure of how likely a random person is to walk in. It is not personalized at all, which is a little deflating for a project about personalization, but it is an honest baseline and I would rather report it than leave it out. It also explains the feature importances, where `n_reviews` has the highest gain of any single feature.
+Popularity is a surprisingly strong signal. Ranking purely by pre-cutoff review count gives Hit@10 of 0.0434, which beats both the star baseline and matrix factorization. On reflection this makes sense: busy restaurants are busy because lots of people choose them, so review count is a direct measure of how likely a random person is to walk in. It's not personalized at all, which is a little deflating for a project about personalization, but it is an honest baseline and I would rather report it than leave it out. It also explains the feature importances, where `n_reviews` has the highest gain of any single feature.
 
-Matrix factorization underperformed, at Hit@10 of 0.0167. I think there are two reasons and they point in different directions. The first is conceptual: MF is trained to predict what rating you would give a restaurant if you went, and that is not the same question as which restaurant you will choose. It will happily put a superb restaurant across town at the top of the list, which is correct as a rating prediction and useless as a recommendation. The second reason is plain overfitting: training RMSE falls all the way to 0.8539 while RMSE on test-period ratings for users and restaurants the model has already seen is 1.15. With 161,464 users and only 541,757 ratings, the average user has very few ratings to pin down a 32-dimensional taste vector, so the factors are largely memorizing. I deliberately did not tune this, and I expect stronger regularization, fewer factors or early stopping to help; that is on the list for the final report.
+Matrix factorization underperformed, at Hit@10 of 0.0167. I think there are two reasons and they point in different directions. The first is conceptual: MF is trained to predict what rating you would give a restaurant if you went, and that isn't the same question as which restaurant you will choose. It will happily put a superb restaurant across town at the top of the list, which is correct as a rating prediction and useless as a recommendation. The second reason is plain overfitting: training RMSE falls all the way to 0.8539 while RMSE on test-period ratings for users and restaurants the model has already seen is 1.15. With 161,464 users and only 541,757 ratings, the average user has very few ratings to pin down a 32-dimensional taste vector, so the factors are largely memorizing. I deliberately did not tune this, and I expect stronger regularization, fewer factors or early stopping to help; that's on the list for the final report.
 
-One small thing I noticed in the importances: `log1p_n_reviews` has exactly zero gain. That is not a bug. It is a monotone transform of `n_reviews`, and decision trees split on order rather than on magnitude, so it can never buy anything that `n_reviews` does not already provide. It would matter for a linear model and does nothing here, which is a useful reminder that feature engineering has to be matched to the model class. I am leaving it in for now so the comparison with the final feature set stays honest, but it is dead weight.
+One small thing I noticed in the importances: `log1p_n_reviews` has exactly zero gain. That is not a bug. It is a monotone transform of `n_reviews`, and decision trees split on order rather than on magnitude, so it can never buy anything that `n_reviews` doesn't already provide. It would matter for a linear model and does nothing here, which is a useful reminder that feature engineering has to be matched to the model class. I'm leaving it in for now so the comparison with the final feature set stays honest, but it is dead weight.
 
 I also want to be clear about what these absolute numbers are not. A Hit@10 of 0.05 sounds terrible out of context. But there is exactly one restaurant labeled correct out of roughly 2,451, and the user would probably have been happy with dozens of them, so almost every miss is a restaurant that may well have been a fine suggestion. The quantity I trust is the comparison between models on identical candidate sets, not the level.
 
@@ -372,16 +366,16 @@ or just a genuinely unpredictable choice?
  Dropping
 36.76% of queries because the target is unreachable is a
 lot. For the final report I want to show how the metrics move as the radius
-grows (3 km vs.\ 5 km vs.\ 10 km), so it is clear how much of the result
+grows (3 km vs.\ 5 km vs.\ 10 km), so it's clear how much of the result
 depends on that one choice.
 
 **Updated timeline.**
 
-- **Done (Oct 20)**: data pipeline, time-based split, candidate
-construction, star baseline.
-- **Done (Oct 31)**: matrix factorization, LightGBM LambdaRank, full
-evaluation harness and sanity checks.
-- **Nov 1**: this intermediate report.
+- **Done**: data pipeline, time-based split, candidate
+construction and the star rating baseline.
+- **Done**: matrix factorization, LightGBM LambdaRank, the full
+evaluation harness and the sanity checks.
+- **Now**: this intermediate report.
 - **Nov 12**: DistilBERT embeddings, Model 4, four-model comparison.
 - **Nov 13--18**: hyperparameter tuning, ablations, cold-start and
 error analysis.

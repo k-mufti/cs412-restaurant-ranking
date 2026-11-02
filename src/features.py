@@ -2,6 +2,11 @@
 
 Everything a query sees is computed from reviews strictly BEFORE that split's
 period start, so no feature can look into the future.
+
+Users and restaurants are carried as small integer codes (``u_i``, ``b_i``)
+rather than Yelp's 22-character id strings. At ~20M candidate rows the string
+columns alone cost several GB once they are joined a few times, which does not
+fit on a 16 GB laptop.
 """
 import sys
 from collections import Counter
@@ -39,13 +44,30 @@ def _dt(s):
     return pl.lit(s).str.to_datetime("%Y-%m-%d")
 
 
+def encode(reviews: pl.DataFrame, rest: pl.DataFrame):
+    """Replace the id strings with integer codes once, up front.
+
+    Returns (reviews_coded, rest_coded, user_map, biz_map) where the maps are
+    small frames kept for later work that needs the original ids.
+    """
+    biz_map = rest.select("business_id").with_row_index("b_i")
+    user_map = reviews.select("user_id").unique().sort("user_id").with_row_index("u_i")
+    rv = (reviews.join(biz_map, on="business_id", how="inner")
+                 .join(user_map, on="user_id", how="inner")
+                 .select(["u_i", "b_i", "stars", "date"]))
+    rc = (rest.join(biz_map, on="business_id", how="inner")
+              .select(["b_i", "latitude", "longitude", "price", "categories"]))
+    return rv, rc, user_map, biz_map
+
+
 def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
                   period_end: str, radius_km: float = RADIUS_KM,
                   min_hist: int = MIN_HIST_REVIEWS, sample_frac: float | None = None,
                   seed: int = 412, name: str = "split"):
-    """One query per eligible user: rank nearby restaurants, the one positive
-    is the first new restaurant in the period that the user rated >= 4.
+    """One query per eligible user: rank nearby restaurants, where the single
+    positive is the first new restaurant in the period the user rated >= 4.
 
+    `reviews` and `rest` must already be integer-coded by `encode`.
     Returns (long_table, stats, hist_reviews).
     """
     hist = reviews.filter(pl.col("date") < _dt(period_start))
@@ -55,59 +77,60 @@ def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
     print(f"[{name}] hist reviews={hist.height:,}  period reviews={period.height:,}")
 
     # --- eligible users: >= min_hist restaurant reviews before the period ---
-    hc = hist.group_by("user_id").agg(pl.len().alias("n_hist"))
-    eligible = hc.filter(pl.col("n_hist") >= min_hist).select("user_id")
+    hc = hist.group_by("u_i").agg(pl.len().alias("n_hist"))
+    eligible = hc.filter(pl.col("n_hist") >= min_hist).select("u_i")
     if sample_frac:
         eligible = eligible.sample(fraction=sample_frac, seed=seed)
     n_eligible = eligible.height
     print(f"[{name}] eligible users={n_eligible:,}")
 
-    hist_e = hist.join(eligible, on="user_id", how="inner")
-    seen_pairs = hist_e.select(["user_id", "business_id"]).unique()
+    hist_e = hist.join(eligible, on="u_i", how="inner")
+    seen_pairs = hist_e.select(["u_i", "b_i"]).unique()
 
     # --- target: first NEW restaurant in the period rated >= 4 ---
-    cand_targets = (period.join(eligible, on="user_id", how="inner")
-                          .filter(pl.col("stars") >= 4)
-                          .join(seen_pairs, on=["user_id", "business_id"], how="anti")
-                          .sort("date"))
-    targets = cand_targets.group_by("user_id").first().select(
-        ["user_id", "business_id", "stars", "date"]
-    ).rename({"business_id": "target_business_id"})
+    targets = (period.join(eligible, on="u_i", how="inner")
+                     .filter(pl.col("stars") >= 4)
+                     .join(seen_pairs, on=["u_i", "b_i"], how="anti")
+                     .sort("date")
+                     .group_by("u_i").first()
+                     .select(["u_i", "b_i", "date"])
+                     .rename({"b_i": "target_b_i"}))
     print(f"[{name}] users with a valid target={targets.height:,}")
 
     # --- user centre = median lat/lon of the restaurants they already rated ---
-    coords = rest.select(["business_id", "latitude", "longitude"])
-    centers = (hist_e.select(["user_id", "business_id"]).unique()
-                     .join(coords, on="business_id", how="inner")
-                     .group_by("user_id")
+    coords = rest.select(["b_i", "latitude", "longitude"])
+    centers = (hist_e.select(["u_i", "b_i"]).unique()
+                     .join(coords, on="b_i", how="inner")
+                     .group_by("u_i")
                      .agg(pl.col("latitude").median().alias("c_lat"),
                           pl.col("longitude").median().alias("c_lon")))
 
     # --- "known" restaurants: at least one review before the period ---
-    known = (hist.group_by("business_id")
-                 .agg(pl.len().alias("n_reviews"), pl.col("stars").mean().alias("avg_stars"))
-                 .join(coords, on="business_id", how="inner"))
-    kb = known["business_id"].to_list()
-    kidx = {b: i for i, b in enumerate(kb)}
+    known = (hist.group_by("b_i").agg(pl.len().alias("n"))
+                 .join(coords, on="b_i", how="inner")
+                 .sort("b_i"))
+    kb = known["b_i"].to_numpy()                     # known index -> b_i
+    k_of_b = -np.ones(int(rest["b_i"].max()) + 1, dtype=np.int64)
+    k_of_b[kb] = np.arange(len(kb))                  # b_i -> known index
     kb_lat = known["latitude"].to_numpy().astype(np.float64)
     kb_lon = known["longitude"].to_numpy().astype(np.float64)
     print(f"[{name}] known restaurants={len(kb):,}")
 
-    q = targets.join(centers, on="user_id", how="inner").drop_nulls(["c_lat", "c_lon"])
-    q_user = q["user_id"].to_list()
+    q = targets.join(centers, on="u_i", how="inner").drop_nulls(["c_lat", "c_lon"])
+    q_u = q["u_i"].to_numpy()
     q_lat = q["c_lat"].to_numpy().astype(np.float64)
     q_lon = q["c_lon"].to_numpy().astype(np.float64)
-    q_tgt = np.array([kidx.get(b, -1) for b in q["target_business_id"].to_list()], dtype=np.int64)
-    nq = len(q_user)
+    q_tgt = k_of_b[q["target_b_i"].to_numpy()]       # known index of the target
+    nq = len(q_u)
 
-    # per-user history as known-index arrays, for exclusion
-    hb = (hist_e.select(["user_id", "business_id"]).unique()
-                .group_by("user_id").agg(pl.col("business_id")))
-    hist_map = {r["user_id"]: r["business_id"] for r in hb.to_dicts()}
-    hist_kidx = [
-        np.array([kidx[b] for b in hist_map.get(u, []) if b in kidx], dtype=np.int64)
-        for u in q_user
-    ]
+    # per-user history as known-index arrays, for exclusion from candidates
+    hb = hist_e.select(["u_i", "b_i"]).unique().sort(["u_i", "b_i"])
+    hb_u = hb["u_i"].to_numpy()
+    hb_b = k_of_b[hb["b_i"].to_numpy()]
+    order = np.argsort(hb_u, kind="stable")
+    hb_u, hb_b = hb_u[order], hb_b[order]
+    starts = np.searchsorted(hb_u, q_u, side="left")
+    ends = np.searchsorted(hb_u, q_u, side="right")
 
     rows_q, rows_b, rows_d = [], [], []
     kept = np.zeros(nq, dtype=bool)
@@ -117,36 +140,38 @@ def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
         d = haversine_km(q_lat[s:e, None], q_lon[s:e, None], kb_lat[None, :], kb_lon[None, :])
         mask = d <= radius_km
         for i in range(e - s):
-            mask[i, hist_kidx[s + i]] = False
-            t = q_tgt[s + i]
+            j = s + i
+            mask[i, hb_b[starts[j]:ends[j]]] = False
+            t = q_tgt[j]
             if t >= 0 and mask[i, t]:
-                kept[s + i] = True
+                kept[j] = True
             else:
                 mask[i, :] = False
         ri, rj = np.nonzero(mask)
         if ri.size:
-            rows_q.append(ri + s)
-            rows_b.append(rj)
-            rows_d.append(d[ri, rj])
+            rows_q.append((ri + s).astype(np.int32))
+            rows_b.append(rj.astype(np.int32))
+            rows_d.append(d[ri, rj].astype(np.float32))
+        del d, mask
 
     if not rows_q:
         raise RuntimeError(f"[{name}] no candidate rows produced")
-    rq = np.concatenate(rows_q)
-    rb = np.concatenate(rows_b)
-    rd = np.concatenate(rows_d)
+    rq = np.concatenate(rows_q); rows_q.clear()
+    rb = np.concatenate(rows_b); rows_b.clear()
+    rd = np.concatenate(rows_d); rows_d.clear()
 
-    # renumber surviving queries 0..n-1
-    new_id = -np.ones(nq, dtype=np.int64)
-    new_id[kept] = np.arange(kept.sum())
-    qid = new_id[rq]
-    users = np.array(q_user, dtype=object)[rq]
-    biz = np.array(kb, dtype=object)[rb]
-    label = (rb == q_tgt[rq]).astype(np.int8)
+    # renumber the surviving queries 0..n-1
+    new_id = -np.ones(nq, dtype=np.int32)
+    new_id[kept] = np.arange(kept.sum(), dtype=np.int32)
 
     long = pl.DataFrame({
-        "qid": qid, "user_id": list(users), "business_id": list(biz),
-        "label": label, "distance_km": rd,
-    }).sort(["qid", "business_id"])
+        "qid": new_id[rq],
+        "u_i": q_u[rq].astype(np.uint32),
+        "b_i": kb[rb].astype(np.uint32),
+        "label": (rb == q_tgt[rq]).astype(np.int8),
+        "distance_km": rd,
+    }).sort(["qid", "b_i"])
+    del rq, rb, rd
 
     per_q = long.group_by("qid").agg(pl.len().alias("n_cand"))
     n_dropped = int(nq - kept.sum())
@@ -176,77 +201,79 @@ def build_queries(reviews: pl.DataFrame, rest: pl.DataFrame, period_start: str,
 
 def build_features(long: pl.DataFrame, hist: pl.DataFrame, rest: pl.DataFrame):
     """Attach features computed only from `hist` (pre-period reviews)."""
-    # --- restaurant popularity / quality from hist ---
     global_mean = float(hist["stars"].mean())
-    bstats = hist.group_by("business_id").agg(
+    bstats = hist.group_by("b_i").agg(
         pl.col("stars").mean().alias("avg_stars"),
         pl.len().alias("n_reviews"),
     ).with_columns(
-        pl.col("n_reviews").cast(pl.Float64).log1p().alias("log1p_n_reviews"),
+        pl.col("n_reviews").cast(pl.Float32).log1p().alias("log1p_n_reviews"),
         ((pl.col("n_reviews") * pl.col("avg_stars") + SMOOTHING_M * global_mean)
          / (pl.col("n_reviews") + SMOOTHING_M)).alias("smoothed_stars"),
-    )
+    ).with_columns(pl.col("avg_stars").cast(pl.Float32),
+                   pl.col("smoothed_stars").cast(pl.Float32),
+                   pl.col("n_reviews").cast(pl.UInt32))
 
-    df = long.join(bstats, on="business_id", how="left")
-    df = df.join(rest.select(["business_id", "price", "categories"]), on="business_id", how="left")
+    df = long.join(bstats, on="b_i", how="left", maintain_order="left")
+    df = df.join(rest.select(["b_i", "price"]), on="b_i", how="left", maintain_order="left")
 
     # --- user price preference from hist ---
-    uprice = (hist.select(["user_id", "business_id"]).unique()
-                  .join(rest.select(["business_id", "price"]), on="business_id", how="inner")
+    uprice = (hist.select(["u_i", "b_i"]).unique()
+                  .join(rest.select(["b_i", "price"]), on="b_i", how="inner")
                   .drop_nulls("price")
-                  .group_by("user_id")
-                  .agg(pl.col("price").mean().alias("user_avg_price")))
-    df = df.join(uprice, on="user_id", how="left")
-    df = df.with_columns((pl.col("price") - pl.col("user_avg_price")).abs().alias("price_diff"))
+                  .group_by("u_i")
+                  .agg(pl.col("price").mean().cast(pl.Float32).alias("user_avg_price")))
+    df = df.join(uprice, on="u_i", how="left", maintain_order="left")
+    df = df.with_columns(
+        pl.col("price").cast(pl.Float32),
+        (pl.col("price") - pl.col("user_avg_price")).abs().cast(pl.Float32).alias("price_diff"),
+    )
 
     # --- cuisine match, via sparse user-category / business-category matrices ---
-    cat_of = {r["business_id"]: split_cats(r["categories"])
-              for r in rest.select(["business_id", "categories"]).to_dicts()}
+    n_b = int(rest["b_i"].max()) + 1
+    cat_rows = rest.select(["b_i", "categories"]).to_dicts()
+    cat_of = {r["b_i"]: split_cats(r["categories"]) for r in cat_rows}
     cats = sorted({c for v in cat_of.values() for c in v})
     cat_ix = {c: i for i, c in enumerate(cats)}
 
-    hist_ub = hist.select(["user_id", "business_id"]).unique()
-    users = sorted(df["user_id"].unique().to_list())
-    u_ix = {u: i for i, u in enumerate(users)}
-    per_user = {}
-    for r in hist_ub.group_by("user_id").agg(pl.col("business_id")).to_dicts():
-        if r["user_id"] in u_ix:
-            per_user[r["user_id"]] = r["business_id"]
+    br, bc = [], []
+    for b, cs in cat_of.items():
+        for c in cs:
+            br.append(b); bc.append(cat_ix[c])
+    B = sp.csr_matrix((np.ones(len(br), dtype=np.float32), (br, bc)),
+                      shape=(n_b, len(cats)))
 
+    n_u = int(long["u_i"].max()) + 1
+    hist_ub = (hist.select(["u_i", "b_i"]).unique()
+                   .group_by("u_i").agg(pl.col("b_i")))
     ur, uc, uv = [], [], []
-    for u, bids in per_user.items():
+    for r in hist_ub.to_dicts():
+        u = r["u_i"]
+        if u >= n_u:
+            continue
+        bids = r["b_i"]
         cnt = Counter()
         for b in bids:
             for c in cat_of.get(b, ()):
                 cnt[c] += 1
         n = max(len(bids), 1)
-        i = u_ix[u]
         for c, k in cnt.items():
-            ur.append(i); uc.append(cat_ix[c]); uv.append(k / n)
-    U = sp.csr_matrix((uv, (ur, uc)), shape=(len(users), len(cats)))
+            ur.append(u); uc.append(cat_ix[c]); uv.append(k / n)
+    U = sp.csr_matrix((np.array(uv, dtype=np.float32), (ur, uc)), shape=(n_u, len(cats)))
+    del ur, uc, uv, br, bc
 
-    bizs = sorted(df["business_id"].unique().to_list())
-    b_ix = {b: i for i, b in enumerate(bizs)}
-    br, bc = [], []
-    for b, i in b_ix.items():
-        for c in cat_of.get(b, ()):
-            br.append(i); bc.append(cat_ix[c])
-    B = sp.csr_matrix((np.ones(len(br)), (br, bc)), shape=(len(bizs), len(cats)))
-
-    ui = np.array([u_ix[u] for u in df["user_id"].to_list()], dtype=np.int64)
-    bi = np.array([b_ix[b] for b in df["business_id"].to_list()], dtype=np.int64)
-    cm_max = np.zeros(len(ui)); cm_sum = np.zeros(len(ui))
-    CH = 500_000
+    ui = df["u_i"].to_numpy()
+    bi = df["b_i"].to_numpy()
+    cm_max = np.zeros(len(ui), dtype=np.float32)
+    cm_sum = np.zeros(len(ui), dtype=np.float32)
+    CH = 1_000_000
     for s in range(0, len(ui), CH):
         e = min(s + CH, len(ui))
         prod = U[ui[s:e]].multiply(B[bi[s:e]])
         cm_sum[s:e] = np.asarray(prod.sum(axis=1)).ravel()
         cm_max[s:e] = np.asarray(prod.max(axis=1).todense()).ravel()
+        del prod
 
-    df = df.with_columns(
-        cat_match_max=pl.Series(cm_max),
-        cat_match_sum=pl.Series(cm_sum),
-        price=pl.col("price").cast(pl.Float64),
-    )
-    return df.sort(["qid", "business_id"]), {"global_mean_stars_hist": round(global_mean, 4),
-                                             "n_categories": len(cats)}
+    df = df.with_columns(cat_match_max=pl.Series(cm_max),
+                         cat_match_sum=pl.Series(cm_sum))
+    return df.sort(["qid", "b_i"]), {"global_mean_stars_hist": round(global_mean, 4),
+                                     "n_categories": len(cats)}

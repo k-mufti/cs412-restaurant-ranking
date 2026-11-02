@@ -1,5 +1,6 @@
 """Orchestrate the whole experiment: queries -> features -> models -> metrics."""
 import argparse
+import gc
 import json
 import sys
 from pathlib import Path
@@ -11,27 +12,26 @@ import numpy as np
 import polars as pl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import (DATA, FEATURES, K, RESULTS, SEED, TEST_END, TEST_START,
+from config import (DATA, FEATURES, K, RESULTS, TEST_END, TEST_START,
                     TRAIN_END, TRAIN_START)
 import evaluate as ev
 import features as ft
 import models as md
 
 
-def sanity_checks(train_df, test_df, train_hist, test_hist, scores):
-    """Checks the report claims were actually run. Returns a dict of results."""
+def sanity_checks(test_df, train_hist, test_hist, scores):
+    """The checks the report claims were run. Returns a dict of their results."""
     out = {}
     out["train_hist_max_date_before_train_start"] = str(train_hist["date"].max()) < TRAIN_START
     out["test_hist_max_date_before_test_start"] = str(test_hist["date"].max()) < TEST_START
-    # target never in the user's own history
-    hist_pairs = test_hist.select(["user_id", "business_id"]).unique()
-    pos = test_df.filter(pl.col("label") == 1).select(["user_id", "business_id"])
-    overlap = pos.join(hist_pairs, on=["user_id", "business_id"], how="inner").height
-    out["positives_overlapping_user_history"] = int(overlap)
+    # the positive must never be a restaurant the user already reviewed
+    hist_pairs = test_hist.select(["u_i", "b_i"]).unique()
+    pos = test_df.filter(pl.col("label") == 1).select(["u_i", "b_i"])
+    out["positives_overlapping_user_history"] = int(
+        pos.join(hist_pairs, on=["u_i", "b_i"], how="inner").height)
     out["exactly_one_positive_per_query"] = bool(
         test_df.group_by("qid").agg(pl.col("label").sum().alias("s"))["s"].unique().to_list() == [1]
     )
-    # scores must vary inside a query
     const = {}
     for name, sc in scores.items():
         d = test_df.select("qid").with_columns(s=pl.Series(sc))
@@ -51,20 +51,35 @@ def main():
     args = ap.parse_args()
 
     RESULTS.mkdir(exist_ok=True)
-    rest = pl.read_parquet(DATA / "restaurants.parquet")
-    rv = pl.read_parquet(DATA / "reviews.parquet")
-    print(f"[run] restaurants={rest.height:,} reviews={rv.height:,}")
+    rest_raw = pl.read_parquet(DATA / "restaurants.parquet")
+    rv_raw = pl.read_parquet(DATA / "reviews.parquet")
+    print(f"[run] restaurants={rest_raw.height:,} reviews={rv_raw.height:,}")
 
-    # ---------------- Step 2 + 3: queries and features, both splits ----------
+    rv, rest, user_map, biz_map = ft.encode(rv_raw, rest_raw)
+    user_map.write_parquet(DATA / "user_map.parquet")
+    biz_map.write_parquet(DATA / "biz_map.parquet")
+    n_users, n_items = user_map.height, biz_map.height
+    del rv_raw, rest_raw
+    gc.collect()
+
+    # ---------------- Steps 2 and 3: queries and features, both splits -------
     tr_long, tr_stats, tr_hist = ft.build_queries(
         rv, rest, TRAIN_START, TRAIN_END, sample_frac=args.sample_frac, name="train")
+    tr_df, tr_fstats = ft.build_features(tr_long, tr_hist, rest)
+    del tr_long
+    gc.collect()
+    tr_small = md.downsample_negatives(tr_df)
+    print(f"[lgbm] training rows after negative downsampling: {tr_small.height:,}")
+    del tr_df                      # the full train candidate set is no longer needed
+    gc.collect()
+
     te_long, te_stats, te_hist = ft.build_queries(
         rv, rest, TEST_START, TEST_END, sample_frac=args.sample_frac, name="test")
-
-    tr_df, tr_fstats = ft.build_features(tr_long, tr_hist, rest)
     te_df, te_fstats = ft.build_features(te_long, te_hist, rest)
-    tr_df.write_parquet(DATA / "train_features.parquet")
+    del te_long
+    gc.collect()
     te_df.write_parquet(DATA / "test_features.parquet")
+    tr_small.write_parquet(DATA / "train_features_downsampled.parquet")
 
     split_stats = {"train": {**tr_stats, **tr_fstats}, "test": {**te_stats, **te_fstats}}
     (RESULTS / "split_stats.json").write_text(json.dumps(split_stats, indent=2))
@@ -82,22 +97,22 @@ def main():
         scores[name] = sc
         rows.append(ev.metrics(qid, lab, sc, model=name))
     _save(rows, split_stats)
+    print("[run] model 1 done, metrics saved")
 
     # ---------------- Model 2: matrix factorization ----------------
-    mf, u_ix, i_ix = md.fit_mf(te_hist, epochs=args.mf_epochs)
-    # RMSE on test-period ratings for users/items the model has seen
+    mf = md.fit_mf(te_hist, n_users, n_items, epochs=args.mf_epochs)
     period = rv.filter((pl.col("date") >= pl.lit(TEST_START).str.to_datetime("%Y-%m-%d")) &
                        (pl.col("date") < pl.lit(TEST_END).str.to_datetime("%Y-%m-%d")))
-    seen = period.filter(pl.col("user_id").is_in(list(u_ix.keys())) &
-                         pl.col("business_id").is_in(list(i_ix.keys())))
+    pu = period["u_i"].to_numpy().astype(np.int64)
+    pi = period["b_i"].to_numpy().astype(np.int64)
+    seen = mf.seen_u[pu] & mf.seen_i[pi]
     mf_rmse_test = None
-    if seen.height:
-        uu = np.fromiter((u_ix[u] for u in seen["user_id"].to_list()), np.int64, seen.height)
-        ii = np.fromiter((i_ix[b] for b in seen["business_id"].to_list()), np.int64, seen.height)
-        mf_rmse_test = round(mf.rmse(uu, ii, seen["stars"].to_numpy().astype(float)), 4)
-        print(f"[mf] test-period RMSE (seen users+items, n={seen.height:,}) = {mf_rmse_test}")
+    if seen.any():
+        mf_rmse_test = round(mf.rmse(pu[seen], pi[seen],
+                                     period["stars"].to_numpy().astype(float)[seen]), 4)
+        print(f"[mf] test-period RMSE (seen users+items, n={int(seen.sum()):,}) = {mf_rmse_test}")
 
-    sc = md.mf_scores(mf, u_ix, i_ix, te_df)
+    sc = md.mf_scores(mf, te_df)
     scores["Model 2: matrix factorization"] = sc
     rows.append(ev.metrics(qid, lab, sc, model="Model 2: matrix factorization"))
 
@@ -107,10 +122,9 @@ def main():
     plt.title("Matrix factorization training RMSE")
     plt.tight_layout(); plt.savefig(RESULTS / "mf_rmse.png", dpi=160); plt.close()
     _save(rows, split_stats)
+    print("[run] model 2 done, metrics saved")
 
     # ---------------- Model 3: LightGBM LambdaRank ----------------
-    tr_small = md.downsample_negatives(tr_df)
-    print(f"[lgbm] training rows after negative downsampling: {tr_small.height:,}")
     lgbm, imp, lgbm_info = md.fit_lgbm(tr_small)
     sc = md.lgbm_scores(lgbm, te_df)
     scores["Model 3: LightGBM LambdaRank"] = sc
@@ -122,7 +136,7 @@ def main():
     plt.xlabel("LightGBM gain"); plt.title("Feature importance (Model 3)")
     plt.tight_layout(); plt.savefig(RESULTS / "feature_importance.png", dpi=160); plt.close()
 
-    # ---------------- Figures + sanity checks + save ----------------
+    # ---------------- Figures, sanity checks, save ----------------
     main_models = [r for r in rows if not r["model"].startswith("extra")]
     plt.figure(figsize=(7, 3.6))
     names = [r["model"].replace("Model ", "M").split(" (")[0] for r in main_models]
@@ -133,19 +147,19 @@ def main():
     plt.ylabel("score"); plt.legend(); plt.title("Test-split ranking quality")
     plt.tight_layout(); plt.savefig(RESULTS / "model_comparison.png", dpi=160); plt.close()
 
-    checks = sanity_checks(tr_df, te_df, tr_hist, te_hist, scores)
+    checks = sanity_checks(te_df, tr_hist, te_hist, scores)
     checks["mf_test_period_rmse"] = mf_rmse_test
     checks["mf_final_train_rmse"] = round(mf.history[-1], 4) if mf.history else None
     checks["lgbm"] = lgbm_info
     _save(rows, split_stats, checks)
     print("\n[run] sanity checks:\n" + json.dumps(checks, indent=2))
     print("\n[run] final metrics:")
-    print(pl.DataFrame(rows))
+    with pl.Config(tbl_rows=20, fmt_str_lengths=40, tbl_width_chars=160):
+        print(pl.DataFrame(rows))
 
 
 def _save(rows, split_stats, checks=None):
-    df = pl.DataFrame(rows)
-    df.write_csv(RESULTS / "metrics.csv")
+    pl.DataFrame(rows).write_csv(RESULTS / "metrics.csv")
     payload = {"metrics": rows, "splits": split_stats}
     if checks is not None:
         payload["sanity_checks"] = checks

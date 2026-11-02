@@ -1,5 +1,8 @@
 """Step 4: the rankers. Model 1 = star baselines, Model 2 = biased MF
-(plain numpy + minibatch SGD), Model 3 = LightGBM LambdaRank."""
+(plain numpy + minibatch SGD), Model 3 = LightGBM LambdaRank.
+
+All frames use the integer user/restaurant codes produced by features.encode.
+"""
 import sys
 from pathlib import Path
 
@@ -14,9 +17,9 @@ from config import FEATURES, NEG_PER_QUERY_TRAIN, SEED
 # ----------------------------------------------------------------- Model 1
 def star_scores(df: pl.DataFrame):
     """avg_stars, tie-broken by review count. Plus two extra reference scores."""
-    av = df["avg_stars"].fill_null(0.0).to_numpy()
-    n = df["n_reviews"].fill_null(0).to_numpy().astype(float)
-    sm = df["smoothed_stars"].fill_null(0.0).to_numpy()
+    av = df["avg_stars"].fill_null(0.0).to_numpy().astype(np.float64)
+    n = df["n_reviews"].fill_null(0).to_numpy().astype(np.float64)
+    sm = df["smoothed_stars"].fill_null(0.0).to_numpy().astype(np.float64)
     return {
         "Model 1: star rating (avg stars)": av + 1e-6 * np.log1p(n),
         "extra: smoothed stars": sm,
@@ -26,7 +29,11 @@ def star_scores(df: pl.DataFrame):
 
 # ----------------------------------------------------------------- Model 2
 class BiasedMF:
-    """pred = mu + b_u + b_i + p_u . q_i, minibatch SGD with L2."""
+    """pred = mu + b_u + b_i + p_u . q_i, minibatch SGD with L2.
+
+    Users and restaurants that never appear in training keep no factors: they
+    fall back to the global mean plus whichever bias terms exist.
+    """
 
     def __init__(self, n_factors=32, epochs=20, lr=0.01, reg=0.05,
                  batch_size=512, seed=SEED):
@@ -41,6 +48,11 @@ class BiasedMF:
         self.bi = np.zeros(n_items)
         self.P = 0.05 * rng.standard_normal((n_users, self.k))
         self.Q = 0.05 * rng.standard_normal((n_items, self.k))
+        self.seen_u = np.zeros(n_users, dtype=bool); self.seen_u[users] = True
+        self.seen_i = np.zeros(n_items, dtype=bool); self.seen_i[items] = True
+        # untrained rows must not contribute a random dot product
+        self.P[~self.seen_u] = 0.0
+        self.Q[~self.seen_i] = 0.0
         n = len(ratings)
         for ep in range(self.epochs):
             perm = rng.permutation(n)
@@ -56,13 +68,17 @@ class BiasedMF:
                 np.add.at(self.Q, i, self.lr * (e * pu - self.reg * qi))
             rmse = self.rmse(users, items, ratings)
             self.history.append(rmse)
-            print(f"[mf] epoch {ep + 1:02d}/{self.epochs}  train RMSE={rmse:.4f}")
+            print(f"[mf] epoch {ep + 1:02d}/{self.epochs}  train RMSE={rmse:.4f}", flush=True)
         return self
 
     def predict(self, users, items):
-        u = np.asarray(users); i = np.asarray(items)
+        u = np.asarray(users, dtype=np.int64)
+        i = np.asarray(items, dtype=np.int64)
         out = np.full(len(u), self.mu)
-        ku = u >= 0; ki = i >= 0
+        ku = (u >= 0) & (u < len(self.bu))
+        ki = (i >= 0) & (i < len(self.bi))
+        ku[ku] &= self.seen_u[u[ku]]
+        ki[ki] &= self.seen_i[i[ki]]
         out[ku] += self.bu[u[ku]]
         out[ki] += self.bi[i[ki]]
         both = ku & ki
@@ -74,39 +90,39 @@ class BiasedMF:
         return float(np.sqrt(np.mean((ratings - p) ** 2)))
 
 
-def fit_mf(hist: pl.DataFrame, **kw):
-    """Train MF on every rating available before the test period starts."""
-    users = sorted(hist["user_id"].unique().to_list())
-    items = sorted(hist["business_id"].unique().to_list())
-    u_ix = {u: i for i, u in enumerate(users)}
-    i_ix = {b: i for i, b in enumerate(items)}
-    uu = np.fromiter((u_ix[u] for u in hist["user_id"].to_list()), dtype=np.int64, count=hist.height)
-    ii = np.fromiter((i_ix[b] for b in hist["business_id"].to_list()), dtype=np.int64, count=hist.height)
+def fit_mf(hist: pl.DataFrame, n_users: int, n_items: int, **kw):
+    """Train on every rating available before the evaluation period starts."""
+    uu = hist["u_i"].to_numpy().astype(np.int64)
+    ii = hist["b_i"].to_numpy().astype(np.int64)
     rr = hist["stars"].to_numpy().astype(np.float64)
-    print(f"[mf] training on {hist.height:,} ratings, {len(users):,} users, {len(items):,} items")
-    mf = BiasedMF(**kw).fit(uu, ii, rr, len(users), len(items))
-    return mf, u_ix, i_ix
+    print(f"[mf] training on {hist.height:,} ratings, "
+          f"{len(np.unique(uu)):,} users, {len(np.unique(ii)):,} items")
+    return BiasedMF(**kw).fit(uu, ii, rr, n_users, n_items)
 
 
-def mf_scores(mf, u_ix, i_ix, df: pl.DataFrame):
-    u = np.fromiter((u_ix.get(x, -1) for x in df["user_id"].to_list()), dtype=np.int64, count=df.height)
-    i = np.fromiter((i_ix.get(x, -1) for x in df["business_id"].to_list()), dtype=np.int64, count=df.height)
-    return mf.predict(u, i)
+def mf_scores(mf, df: pl.DataFrame):
+    return mf.predict(df["u_i"].to_numpy(), df["b_i"].to_numpy())
 
 
 # ----------------------------------------------------------------- Model 3
 def downsample_negatives(df: pl.DataFrame, n_neg=NEG_PER_QUERY_TRAIN, seed=SEED):
     """Keep the positive plus up to n_neg random negatives per query."""
     rng = np.random.default_rng(seed)
-    df = df.with_columns(r=pl.Series(rng.random(df.height)))
+    df = df.with_columns(r=pl.Series(rng.random(df.height).astype(np.float32)))
     pos = df.filter(pl.col("label") == 1)
     neg = (df.filter(pl.col("label") == 0).sort(["qid", "r"])
              .group_by("qid", maintain_order=True).head(n_neg))
-    return pl.concat([pos, neg]).drop("r").sort(["qid", "business_id"])
+    return pl.concat([pos, neg]).drop("r").sort(["qid", "b_i"])
+
+
+def _X(df: pl.DataFrame):
+    """Cast to float32 inside Polars; .to_numpy().astype() would build a
+    float64 copy of the whole matrix first."""
+    return df.select([pl.col(f).cast(pl.Float32) for f in FEATURES]).to_numpy()
 
 
 def _xy(df: pl.DataFrame):
-    X = df.select(FEATURES).to_numpy().astype(np.float32)
+    X = _X(df)
     y = df["label"].to_numpy().astype(int)
     grp = df.group_by("qid", maintain_order=True).agg(pl.len().alias("n"))["n"].to_numpy()
     return X, y, grp
@@ -117,10 +133,10 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
     rng = np.random.default_rng(seed)
     rng.shuffle(qids)
     n_hold = max(1, int(holdout_frac * len(qids)))
-    hold = set(qids[:n_hold].tolist())
+    hold = pl.Series(qids[:n_hold]).implode()
 
-    tr = train_df.filter(~pl.col("qid").is_in(list(hold))).sort(["qid", "business_id"])
-    va = train_df.filter(pl.col("qid").is_in(list(hold))).sort(["qid", "business_id"])
+    tr = train_df.filter(~pl.col("qid").is_in(hold)).sort(["qid", "b_i"])
+    va = train_df.filter(pl.col("qid").is_in(hold)).sort(["qid", "b_i"])
     Xtr, ytr, gtr = _xy(tr)
     Xva, yva, gva = _xy(va)
     print(f"[lgbm] train queries={len(gtr):,} rows={len(ytr):,} | "
@@ -145,5 +161,4 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
 
 
 def lgbm_scores(model, df: pl.DataFrame):
-    X = df.select(FEATURES).to_numpy().astype(np.float32)
-    return model.predict(X)
+    return model.predict(_X(df))

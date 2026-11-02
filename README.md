@@ -35,7 +35,12 @@ near the top.
 ```bash
 python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 # macOS also needs libomp for LightGBM: brew install libomp
-.venv/bin/python src/prepare_data.py --data-dir /path/to/yelp_dataset
+
+# Extract only business.json and review.json from the download (~4 GB archive,
+# ~5.3 GB review file), so a disk-constrained machine can cope:
+.venv/bin/python src/extract_dataset.py ~/Downloads/yelp_dataset.tar --out ~/yelp_dataset
+
+.venv/bin/python src/prepare_data.py --data-dir ~/yelp_dataset
 .venv/bin/python src/run_all.py --sample-frac 0.1 --tag quick   # fast smoke run
 .venv/bin/python src/run_all.py                                  # full run
 .venv/bin/python src/make_report.py

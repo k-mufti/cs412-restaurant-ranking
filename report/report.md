@@ -73,7 +73,7 @@ models on the identical candidate sets.
 ### Prior work and how this differs
 
 Matrix factorization [4] is the standard baseline for
-personalization: it decomposes the user--item rating matrix into low-rank user
+personalization: it decomposes the user–item rating matrix into low-rank user
 and item factors, plus per-user and per-item bias terms. It's designed to
 predict ratings, which is subtly different from choosing where to go, and part
 of what I want to measure is how much that difference costs.
@@ -124,7 +124,7 @@ where the JSON files have already been extracted.)
 I keep businesses whose `categories` field contains "Restaurants" and whose
 city is Philadelphia, matched case-insensitively after stripping whitespace. That
 leaves 5,855 restaurants. Price comes from
-`attributes["RestaurantsPriceRange2"]` parsed to an integer in 1--4;
+`attributes["RestaurantsPriceRange2"]` parsed to an integer in 1–4;
 4,941 restaurants (84.39%)
 have it, and the rest are left as missing. I then keep every review of those
 restaurants dated before 2019-07-01, which gives
@@ -334,7 +334,7 @@ remaining piece and the actual research question of the project. I already save 
 second parquet file containing review text, so the data is ready. The plan is to
 embed each pre-cutoff review with DistilBERT [5], average the
 embeddings per restaurant to get one vector per restaurant, reduce the dimension
-with PCA (probably to 32--64 components to keep the feature count sane relative
+with PCA (probably to 32–64 components to keep the feature count sane relative
 to the number of queries), and append those components to the Model 3 feature
 set. Because Model 4 differs from Model 3 only by those columns, the difference
 in NDCG@10 is a clean measurement of whether review text helps beyond ratings
@@ -377,7 +377,7 @@ construction and the star rating baseline.
 evaluation harness and the sanity checks.
 - **Now**: this intermediate report.
 - **Nov 12**: DistilBERT embeddings, Model 4, four-model comparison.
-- **Nov 13--18**: hyperparameter tuning, ablations, cold-start and
+- **Nov 13–18**: hyperparameter tuning, ablations, cold-start and
 error analysis.
 - **Mid-Nov**: final presentation.
 - **Dec 1**: final report.

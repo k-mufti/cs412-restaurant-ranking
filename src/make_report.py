@@ -544,7 +544,7 @@ def md(m, d, imp, nar):
     body = re.sub(r"\\[a-zA-Z]+", "", body)
     body = body.replace("---", "\u2014")
     # en-dashes in ranges, but not markdown table separators
-    body = re.sub(r"(?<=\\w)--(?=\\w)", "\u2013", body)
+    body = re.sub(r"(?<=\w)--(?=\w)", "\u2013", body)
     body = re.sub(r"[ \t]+\n", "\n", body)
     body = re.sub(r"\n{3,}", "\n\n", body)
 

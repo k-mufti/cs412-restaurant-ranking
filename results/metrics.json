@@ -1,0 +1,122 @@
+{
+  "metrics": [
+    {
+      "model": "Random (analytic)",
+      "Hit@10": 0.0407,
+      "NDCG@10": 0.0185,
+      "MRR": 0.0248,
+      "mean_rank": 124.3,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    },
+    {
+      "model": "Model 1: star rating (avg stars)",
+      "Hit@10": 0.0914,
+      "NDCG@10": 0.0411,
+      "MRR": 0.0408,
+      "mean_rank": 100.7,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    },
+    {
+      "model": "extra: smoothed stars",
+      "Hit@10": 0.0885,
+      "NDCG@10": 0.0415,
+      "MRR": 0.0423,
+      "mean_rank": 100.6,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    },
+    {
+      "model": "extra: popularity (review count)",
+      "Hit@10": 0.056,
+      "NDCG@10": 0.0276,
+      "MRR": 0.0326,
+      "mean_rank": 115.2,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    },
+    {
+      "model": "Model 2: matrix factorization",
+      "Hit@10": 0.09,
+      "NDCG@10": 0.0413,
+      "MRR": 0.0414,
+      "mean_rank": 100.8,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    },
+    {
+      "model": "Model 3: LightGBM LambdaRank",
+      "Hit@10": 0.056,
+      "NDCG@10": 0.0269,
+      "MRR": 0.0314,
+      "mean_rank": 114.1,
+      "n_queries": 678,
+      "mean_candidates": 247.7
+    }
+  ],
+  "splits": {
+    "train": {
+      "split": "train",
+      "period_start": "2018-07-01",
+      "period_end": "2019-01-01",
+      "n_hist_reviews": 49132,
+      "n_period_reviews": 12346,
+      "n_eligible_users": 3338,
+      "n_users_with_target": 2591,
+      "n_queries": 523,
+      "n_queries_dropped_target_not_in_candidates": 2068,
+      "pct_queries_dropped": 79.81,
+      "n_known_restaurants": 1100,
+      "mean_candidates_per_query": 245.0,
+      "median_candidates_per_query": 251.0,
+      "min_candidates_per_query": 112,
+      "max_candidates_per_query": 278,
+      "n_candidate_rows": 128160,
+      "global_mean_stars_hist": 3.5872,
+      "n_categories": 15
+    },
+    "test": {
+      "split": "test",
+      "period_start": "2019-01-01",
+      "period_end": "2019-07-01",
+      "n_hist_reviews": 61478,
+      "n_period_reviews": 20430,
+      "n_eligible_users": 3508,
+      "n_users_with_target": 3057,
+      "n_queries": 678,
+      "n_queries_dropped_target_not_in_candidates": 2379,
+      "pct_queries_dropped": 77.82,
+      "n_known_restaurants": 1100,
+      "mean_candidates_per_query": 247.7,
+      "median_candidates_per_query": 253.0,
+      "min_candidates_per_query": 91,
+      "max_candidates_per_query": 277,
+      "n_candidate_rows": 167928,
+      "global_mean_stars_hist": 3.5889,
+      "n_categories": 15
+    }
+  },
+  "sanity_checks": {
+    "train_hist_max_date_before_train_start": true,
+    "test_hist_max_date_before_test_start": true,
+    "positives_overlapping_user_history": 0,
+    "exactly_one_positive_per_query": true,
+    "queries_with_constant_scores_per_model": {
+      "Model 1: star rating (avg stars)": 0,
+      "extra: smoothed stars": 0,
+      "extra: popularity (review count)": 0,
+      "Model 2: matrix factorization": 0,
+      "Model 3: LightGBM LambdaRank": 0
+    },
+    "no_feature_columns_missing": true,
+    "mf_test_period_rmse": 0.9018,
+    "mf_final_train_rmse": 0.8042,
+    "lgbm": {
+      "best_iteration": 48,
+      "valid_ndcg@10": 0.0803,
+      "n_train_queries": 445,
+      "n_valid_queries": 78
+    }
+  }
+}

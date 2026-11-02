@@ -1,0 +1,7 @@
+model,Hit@10,NDCG@10,MRR,mean_rank,n_queries,mean_candidates
+Random (analytic),0.0407,0.0185,0.0248,124.3,678,247.7
+Model 1: star rating (avg stars),0.0914,0.0411,0.0408,100.7,678,247.7
+extra: smoothed stars,0.0885,0.0415,0.0423,100.6,678,247.7
+extra: popularity (review count),0.056,0.0276,0.0326,115.2,678,247.7
+Model 2: matrix factorization,0.09,0.0413,0.0414,100.8,678,247.7
+Model 3: LightGBM LambdaRank,0.056,0.0269,0.0314,114.1,678,247.7

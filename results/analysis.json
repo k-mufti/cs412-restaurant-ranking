@@ -1,0 +1,270 @@
+{
+  "ablation": [
+    {
+      "setting": "all features",
+      "n_features": 10,
+      "Hit@10": 0.0589,
+      "NDCG@10": 0.0288,
+      "mean_rank": 473.8
+    },
+    {
+      "setting": "only geography",
+      "n_features": 1,
+      "Hit@10": 0.0054,
+      "NDCG@10": 0.0022,
+      "mean_rank": 1111.5
+    },
+    {
+      "setting": "without geography",
+      "n_features": 9,
+      "Hit@10": 0.05,
+      "NDCG@10": 0.0261,
+      "mean_rank": 494.6
+    },
+    {
+      "setting": "only ratings",
+      "n_features": 4,
+      "Hit@10": 0.0506,
+      "NDCG@10": 0.0244,
+      "mean_rank": 545.9
+    },
+    {
+      "setting": "without ratings",
+      "n_features": 6,
+      "Hit@10": 0.025,
+      "NDCG@10": 0.011,
+      "mean_rank": 797.8
+    },
+    {
+      "setting": "only price",
+      "n_features": 3,
+      "Hit@10": 0.0012,
+      "NDCG@10": 0.0005,
+      "mean_rank": 1018.0
+    },
+    {
+      "setting": "without price",
+      "n_features": 7,
+      "Hit@10": 0.0506,
+      "NDCG@10": 0.0265,
+      "mean_rank": 504.2
+    },
+    {
+      "setting": "only cuisine",
+      "n_features": 2,
+      "Hit@10": 0.0119,
+      "NDCG@10": 0.0048,
+      "mean_rank": 940.5
+    },
+    {
+      "setting": "without cuisine",
+      "n_features": 8,
+      "Hit@10": 0.0577,
+      "NDCG@10": 0.0282,
+      "mean_rank": 499.4
+    }
+  ],
+  "tuning": {
+    "grid": [
+      {
+        "learning_rate": 0.03,
+        "num_leaves": 15,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2629,
+        "best_iteration": 21,
+        "test_Hit@10": 0.0488,
+        "test_NDCG@10": 0.0246
+      },
+      {
+        "learning_rate": 0.03,
+        "num_leaves": 31,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2643,
+        "best_iteration": 37,
+        "test_Hit@10": 0.0535,
+        "test_NDCG@10": 0.0266
+      },
+      {
+        "learning_rate": 0.03,
+        "num_leaves": 63,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2586,
+        "best_iteration": 75,
+        "test_Hit@10": 0.0488,
+        "test_NDCG@10": 0.0252
+      },
+      {
+        "learning_rate": 0.05,
+        "num_leaves": 15,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2733,
+        "best_iteration": 54,
+        "test_Hit@10": 0.0523,
+        "test_NDCG@10": 0.0266
+      },
+      {
+        "learning_rate": 0.05,
+        "num_leaves": 31,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2527,
+        "best_iteration": 22,
+        "test_Hit@10": 0.0589,
+        "test_NDCG@10": 0.0288
+      },
+      {
+        "learning_rate": 0.05,
+        "num_leaves": 63,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2526,
+        "best_iteration": 20,
+        "test_Hit@10": 0.0541,
+        "test_NDCG@10": 0.0273
+      },
+      {
+        "learning_rate": 0.1,
+        "num_leaves": 15,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2554,
+        "best_iteration": 61,
+        "test_Hit@10": 0.0523,
+        "test_NDCG@10": 0.0265
+      },
+      {
+        "learning_rate": 0.1,
+        "num_leaves": 31,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2543,
+        "best_iteration": 15,
+        "test_Hit@10": 0.05,
+        "test_NDCG@10": 0.0259
+      },
+      {
+        "learning_rate": 0.1,
+        "num_leaves": 63,
+        "n_estimators": 600,
+        "valid_ndcg@10": 0.2513,
+        "best_iteration": 66,
+        "test_Hit@10": 0.0565,
+        "test_NDCG@10": 0.0294
+      }
+    ],
+    "selected_on_validation": {
+      "learning_rate": 0.05,
+      "num_leaves": 15,
+      "n_estimators": 600,
+      "valid_ndcg@10": 0.2733,
+      "best_iteration": 54,
+      "test_Hit@10": 0.0523,
+      "test_NDCG@10": 0.0266
+    }
+  },
+  "coldstart": [
+    {
+      "dimension": "user_history_reviews",
+      "bucket": "10-24",
+      "n_queries": 543,
+      "stars Hit@10": 0.0074,
+      "stars mean_rank": 748.5,
+      "lgbm Hit@10": 0.0589,
+      "lgbm mean_rank": 465.2
+    },
+    {
+      "dimension": "user_history_reviews",
+      "bucket": "100+",
+      "n_queries": 95,
+      "stars Hit@10": 0.0105,
+      "stars mean_rank": 773.2,
+      "lgbm Hit@10": 0.0421,
+      "lgbm mean_rank": 637.5
+    },
+    {
+      "dimension": "user_history_reviews",
+      "bucket": "25-99",
+      "n_queries": 409,
+      "stars Hit@10": 0.0073,
+      "stars mean_rank": 720.8,
+      "lgbm Hit@10": 0.0465,
+      "lgbm mean_rank": 473.4
+    },
+    {
+      "dimension": "user_history_reviews",
+      "bucket": "5-9",
+      "n_queries": 634,
+      "stars Hit@10": 0.0095,
+      "stars mean_rank": 680.0,
+      "lgbm Hit@10": 0.0694,
+      "lgbm mean_rank": 456.8
+    },
+    {
+      "dimension": "target_review_count",
+      "bucket": "10-49",
+      "n_queries": 284,
+      "stars Hit@10": 0.0176,
+      "stars mean_rank": 622.3,
+      "lgbm Hit@10": 0.0141,
+      "lgbm mean_rank": 785.3
+    },
+    {
+      "dimension": "target_review_count",
+      "bucket": "200+",
+      "n_queries": 812,
+      "stars Hit@10": 0.0,
+      "stars mean_rank": 773.9,
+      "lgbm Hit@10": 0.1059,
+      "lgbm mean_rank": 257.9
+    },
+    {
+      "dimension": "target_review_count",
+      "bucket": "50-199",
+      "n_queries": 520,
+      "stars Hit@10": 0.0019,
+      "stars mean_rank": 702.5,
+      "lgbm Hit@10": 0.0135,
+      "lgbm mean_rank": 588.2
+    },
+    {
+      "dimension": "target_review_count",
+      "bucket": "<10",
+      "n_queries": 65,
+      "stars Hit@10": 0.1231,
+      "stars mean_rank": 543.2,
+      "lgbm Hit@10": 0.0308,
+      "lgbm mean_rank": 893.6
+    }
+  ],
+  "radius": [
+    {
+      "radius_km": 3.0,
+      "n_test_queries": 1681,
+      "pct_dropped": 36.76,
+      "mean_candidates": 2451.4,
+      "random Hit@10": 0.0061,
+      "stars Hit@10": 0.0083,
+      "lgbm Hit@10": 0.0589,
+      "lgbm NDCG@10": 0.0288,
+      "lgbm mean_rank": 473.8
+    },
+    {
+      "radius_km": 5.0,
+      "n_test_queries": 1988,
+      "pct_dropped": 25.21,
+      "mean_candidates": 3232.8,
+      "random Hit@10": 0.004,
+      "stars Hit@10": 0.001,
+      "lgbm Hit@10": 0.0453,
+      "lgbm NDCG@10": 0.024,
+      "lgbm mean_rank": 591.8
+    },
+    {
+      "radius_km": 10.0,
+      "n_test_queries": 2196,
+      "pct_dropped": 17.38,
+      "mean_candidates": 4052.2,
+      "random Hit@10": 0.0027,
+      "stars Hit@10": 0.0005,
+      "lgbm Hit@10": 0.0569,
+      "lgbm NDCG@10": 0.0259,
+      "lgbm mean_rank": 702.8
+    }
+  ]
+}

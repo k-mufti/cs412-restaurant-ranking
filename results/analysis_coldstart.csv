@@ -1,0 +1,9 @@
+dimension,bucket,n_queries,stars Hit@10,stars mean_rank,lgbm Hit@10,lgbm mean_rank
+user_history_reviews,10-24,543,0.0074,748.5,0.0589,465.2
+user_history_reviews,100+,95,0.0105,773.2,0.0421,637.5
+user_history_reviews,25-99,409,0.0073,720.8,0.0465,473.4
+user_history_reviews,5-9,634,0.0095,680.0,0.0694,456.8
+target_review_count,10-49,284,0.0176,622.3,0.0141,785.3
+target_review_count,200+,812,0.0,773.9,0.1059,257.9
+target_review_count,50-199,520,0.0019,702.5,0.0135,588.2
+target_review_count,<10,65,0.1231,543.2,0.0308,893.6

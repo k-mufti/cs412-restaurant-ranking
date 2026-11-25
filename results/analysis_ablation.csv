@@ -1,0 +1,10 @@
+setting,n_features,Hit@10,NDCG@10,mean_rank
+all features,10,0.0589,0.0288,473.8
+only geography,1,0.0054,0.0022,1111.5
+without geography,9,0.05,0.0261,494.6
+only ratings,4,0.0506,0.0244,545.9
+without ratings,6,0.025,0.011,797.8
+only price,3,0.0012,0.0005,1018.0
+without price,7,0.0506,0.0265,504.2
+only cuisine,2,0.0119,0.0048,940.5
+without cuisine,8,0.0577,0.0282,499.4

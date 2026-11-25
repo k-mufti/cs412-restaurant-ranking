@@ -48,6 +48,10 @@ def main():
                     help="sample this fraction of eligible users (quick debug run)")
     ap.add_argument("--tag", default="full")
     ap.add_argument("--mf-epochs", type=int, default=20)
+    ap.add_argument("--with-text", action="store_true",
+                    help="also train Model 4 (Model 3 + DistilBERT review text)")
+    ap.add_argument("--text-dims", type=int, default=32)
+    ap.add_argument("--text-per-biz", type=int, default=20)
     args = ap.parse_args()
 
     RESULTS.mkdir(exist_ok=True)
@@ -136,6 +140,33 @@ def main():
     plt.xlabel("LightGBM gain"); plt.title("Feature importance (Model 3)")
     plt.tight_layout(); plt.savefig(RESULTS / "feature_importance.png", dpi=160); plt.close()
 
+    # ---------------- Model 4: Model 3 plus DistilBERT review text ----------
+    text_info = None
+    if args.with_text:
+        import text_features as tf
+        tr_txt, te_txt, text_info = tf.build(
+            biz_map, TRAIN_START, TEST_START,
+            n_components=args.text_dims, per_biz=args.text_per_biz)
+        cols = tf.txt_cols(args.text_dims)
+        feats4 = FEATURES + cols
+        tr4 = (tr_small.join(tr_txt, on="b_i", how="left", maintain_order="left")
+                       .sort(["qid", "b_i"]))
+        te4 = (te_df.join(te_txt, on="b_i", how="left", maintain_order="left")
+                    .sort(["qid", "b_i"]))
+        lgbm4, imp4, info4 = md.fit_lgbm(tr4, features=feats4)
+        sc = md.lgbm_scores(lgbm4, te4, features=feats4)
+        name4 = "Model 4: LightGBM + DistilBERT text"
+        scores[name4] = sc
+        rows.append(ev.metrics(qid, lab, sc, model=name4))
+        imp4.write_csv(RESULTS / "feature_importance_model4.csv")
+        text_info["lgbm"] = info4
+        # how much of the model's attention the text actually got
+        txt_gain = float(imp4.filter(pl.col("feature").str.starts_with("txt_"))["gain"].sum())
+        tot_gain = float(imp4["gain"].sum())
+        text_info["text_share_of_gain"] = round(txt_gain / max(tot_gain, 1e-9), 4)
+        print(f"[text] text features take {text_info['text_share_of_gain']:.1%} of total gain")
+        _save(rows, split_stats)
+
     # ---------------- Figures, sanity checks, save ----------------
     main_models = [r for r in rows if not r["model"].startswith("extra")]
     plt.figure(figsize=(7, 3.6))
@@ -151,6 +182,7 @@ def main():
     checks["mf_test_period_rmse"] = mf_rmse_test
     checks["mf_final_train_rmse"] = round(mf.history[-1], 4) if mf.history else None
     checks["lgbm"] = lgbm_info
+    checks["model4_text"] = text_info
     _save(rows, split_stats, checks)
     print("\n[run] sanity checks:\n" + json.dumps(checks, indent=2))
     print("\n[run] final metrics:")

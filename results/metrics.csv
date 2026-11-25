@@ -5,3 +5,4 @@ extra: smoothed stars,0.0244,0.0105,0.0128,684.3,1681,2451.4
 extra: popularity (review count),0.0434,0.0198,0.0198,699.4,1681,2451.4
 Model 2: matrix factorization,0.0167,0.0066,0.0091,717.9,1681,2451.4
 Model 3: LightGBM LambdaRank,0.0589,0.0288,0.0287,473.8,1681,2451.4
+Model 4: LightGBM + DistilBERT text,0.0577,0.027,0.0274,427.4,1681,2451.4

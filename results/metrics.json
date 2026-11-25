@@ -53,6 +53,15 @@
       "mean_rank": 473.8,
       "n_queries": 1681,
       "mean_candidates": 2451.4
+    },
+    {
+      "model": "Model 4: LightGBM + DistilBERT text",
+      "Hit@10": 0.0577,
+      "NDCG@10": 0.027,
+      "MRR": 0.0274,
+      "mean_rank": 427.4,
+      "n_queries": 1681,
+      "mean_candidates": 2451.4
     }
   ],
   "splits": {
@@ -107,7 +116,8 @@
       "extra: smoothed stars": 0,
       "extra: popularity (review count)": 0,
       "Model 2: matrix factorization": 0,
-      "Model 3: LightGBM LambdaRank": 0
+      "Model 3: LightGBM LambdaRank": 0,
+      "Model 4: LightGBM + DistilBERT text": 0
     },
     "no_feature_columns_missing": true,
     "mf_test_period_rmse": 1.15,
@@ -117,6 +127,22 @@
       "valid_ndcg@10": 0.2527,
       "n_train_queries": 1370,
       "n_valid_queries": 241
+    },
+    "model4_text": {
+      "model": "distilbert-base-uncased",
+      "per_biz_cap": 20,
+      "n_reviews_embedded": 105552,
+      "n_components": 32,
+      "pca_explained_variance": 0.777,
+      "train_restaurants_with_text": 5055,
+      "test_restaurants_with_text": 5217,
+      "lgbm": {
+        "best_iteration": 67,
+        "valid_ndcg@10": 0.3179,
+        "n_train_queries": 1370,
+        "n_valid_queries": 241
+      },
+      "text_share_of_gain": 0.4499
     }
   }
 }

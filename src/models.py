@@ -115,20 +115,23 @@ def downsample_negatives(df: pl.DataFrame, n_neg=NEG_PER_QUERY_TRAIN, seed=SEED)
     return pl.concat([pos, neg]).drop("r").sort(["qid", "b_i"])
 
 
-def _X(df: pl.DataFrame):
+def _X(df: pl.DataFrame, features=None):
     """Cast to float32 inside Polars; .to_numpy().astype() would build a
     float64 copy of the whole matrix first."""
-    return df.select([pl.col(f).cast(pl.Float32) for f in FEATURES]).to_numpy()
+    return df.select([pl.col(f).cast(pl.Float32)
+                      for f in (features or FEATURES)]).to_numpy()
 
 
-def _xy(df: pl.DataFrame):
-    X = _X(df)
+def _xy(df: pl.DataFrame, features=None):
+    X = _X(df, features)
     y = df["label"].to_numpy().astype(int)
     grp = df.group_by("qid", maintain_order=True).agg(pl.len().alias("n"))["n"].to_numpy()
     return X, y, grp
 
 
-def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
+def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED,
+             features=None, **kw):
+    features = features or FEATURES
     qids = np.array(sorted(train_df["qid"].unique().to_list()))
     rng = np.random.default_rng(seed)
     rng.shuffle(qids)
@@ -137,8 +140,8 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
 
     tr = train_df.filter(~pl.col("qid").is_in(hold)).sort(["qid", "b_i"])
     va = train_df.filter(pl.col("qid").is_in(hold)).sort(["qid", "b_i"])
-    Xtr, ytr, gtr = _xy(tr)
-    Xva, yva, gva = _xy(va)
+    Xtr, ytr, gtr = _xy(tr, features)
+    Xva, yva, gva = _xy(va, features)
     print(f"[lgbm] train queries={len(gtr):,} rows={len(ytr):,} | "
           f"valid queries={len(gva):,} rows={len(yva):,}")
 
@@ -155,7 +158,7 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
               callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(50)])
     best = model.best_score_.get("valid_0", {}).get("ndcg@10")
     print(f"[lgbm] best iteration={model.best_iteration_}  valid NDCG@10={best}")
-    imp = (pl.DataFrame({"feature": FEATURES,
+    imp = (pl.DataFrame({"feature": features,
                          "gain": model.booster_.feature_importance("gain")})
              .sort("gain", descending=True))
     return model, imp, {"best_iteration": int(model.best_iteration_ or params["n_estimators"]),
@@ -163,5 +166,5 @@ def fit_lgbm(train_df: pl.DataFrame, holdout_frac=0.15, seed=SEED, **kw):
                         "n_train_queries": int(len(gtr)), "n_valid_queries": int(len(gva))}
 
 
-def lgbm_scores(model, df: pl.DataFrame):
-    return model.predict(_X(df))
+def lgbm_scores(model, df: pl.DataFrame, features=None):
+    return model.predict(_X(df, features))
